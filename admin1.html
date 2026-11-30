@@ -957,12 +957,54 @@ function rClientFotos(c){
     h+='<p style="font-size:11px;font-weight:700;color:'+C.g2+';margin:8px 0 5px">'+(m==='antes'?'Antes':'A los 3 meses')+'</p><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">';
     FOTO_LADOS.forEach(function(l){
       const url=F.urls[c.id+'/'+m+'-'+l.id+'.jpg'];
-      h+=url?'<a href="'+url+'" target="_blank" rel="noopener" title="'+l.t+' · abrir para descargar"><img src="'+url+'" style="width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px;display:block"></a>'
-            :'<div style="aspect-ratio:3/4;border-radius:8px;background:#f3f1ef;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;color:'+C.g2+'">'+l.t+'</div>';
+      const sub='data-cid="'+c.id+'" data-mom="'+m+'" data-lado="'+l.id+'" onclick="adminElegirFoto(this)"';
+      h+=url?'<div><a href="'+url+'" target="_blank" rel="noopener" title="'+l.t+' · abrir para descargar"><img src="'+url+'" style="width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px;display:block"></a>'
+              +'<button '+sub+' style="width:100%;margin-top:3px;background:none;border:none;font-size:10px;color:'+C.pr+';font-weight:700">Cambiar</button></div>'
+            :'<button '+sub+' style="aspect-ratio:3/4;width:100%;border-radius:8px;background:#f3f1ef;border:1.5px dashed '+C.g3+';display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:10px;color:'+C.g2+'"><span style="font-size:20px">+</span>'+l.t+'</button>';
     });
     h+='</div>';
   });
-  return h+'<p style="font-size:11px;color:'+C.g2+';margin-top:8px">Toca una foto para abrirla en grande y guardarla.</p></div>';
+  if(F.aviso)h+='<p style="font-size:12px;font-weight:700;color:'+C.pr+';margin-top:8px">'+esc(F.aviso)+'</p>';
+  return h+'<p style="font-size:11px;color:'+C.g2+';margin-top:8px">Toca una foto para abrirla en grande y guardarla. Toca "+" o "Cambiar" para subir una foto tuya; ella la ve en su app.</p></div>';
+}
+// Brayan sube fotos de antes/después a la carpeta de la clienta (2026-11-30). Misma compresión que la app (1280 px, JPEG).
+function adminComprimirFoto(file){
+  return new Promise(function(ok,mal){
+    const img=new Image(),url=URL.createObjectURL(file);
+    img.onload=function(){
+      const k=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight));
+      const cv=document.createElement('canvas');cv.width=Math.round(img.naturalWidth*k);cv.height=Math.round(img.naturalHeight*k);
+      cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(url);
+      cv.toBlob(function(b){b?ok(b):mal(new Error('sin imagen'));},'image/jpeg',0.82);
+    };
+    img.onerror=function(){URL.revokeObjectURL(url);mal(new Error('formato'));};
+    img.src=url;
+  });
+}
+function adminElegirFoto(btn){
+  const cid=btn.dataset.cid,mom=btn.dataset.mom,lado=btn.dataset.lado;
+  const inp=document.createElement('input');inp.type='file';inp.accept='image/*';
+  inp.onchange=function(){if(inp.files&&inp.files[0])adminSubirFoto(inp.files[0],cid,mom,lado);};
+  inp.click();
+}
+async function adminSubirFoto(file,cid,mom,lado){
+  set({clientFotos:Object.assign({},S.clientFotos,{aviso:'Subiendo la foto...'})});
+  try{
+    const blob=await adminComprimirFoto(file);
+    const up=await sb.storage.from('fotos').upload(cid+'/'+mom+'-'+lado+'.jpg',blob,{upsert:true,contentType:'image/jpeg',cacheControl:'0'});
+    if(up.error)throw up.error;
+    const fila=(S.clientFotos&&S.clientFotos.fila)||{},ahora=new Date().toISOString();
+    const cambios={id:cid,actualizada:ahora};
+    if(mom==='antes'&&!fila.antes_fecha)cambios.antes_fecha=ahora;
+    if(mom==='despues'&&!fila.despues_fecha)cambios.despues_fecha=ahora;
+    const r=await sb.from('fotos_clientas').upsert(cambios);
+    if(r.error)throw r.error;
+    await loadClientFotos(cid);
+    set({clientFotos:Object.assign({},S.clientFotos,{aviso:'✅ Foto guardada.'})});
+  }catch(e){
+    console.error(e);
+    set({clientFotos:Object.assign({},S.clientFotos,{aviso:e&&e.message==='formato'?'Esa foto no se pudo abrir. Prueba con otra (JPG o PNG).':'No se pudo subir la foto: '+((e&&e.message)||'revisa la conexión')})});
+  }
 }
 
 async function assignProg(clientId,progId){
