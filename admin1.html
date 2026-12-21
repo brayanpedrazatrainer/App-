@@ -889,6 +889,7 @@ function revDias(a,b){return Math.round((new Date(b+'T12:00:00')-new Date(a+'T12
 function revFase(d){return d<=5?'n':d<=15?'c':d<=18?'l':d<=25?'a':'b';}
 function revTexto(r){const L=REV_LUNAS[r.fase][0];
   if(r.tipo==='D')return L+', Día de dolor';
+  if(r.tipo==='R')return L+', recuperación activa del fin de semana';
   const s=r.num?'Sesión '+r.num+(REV_REC[r.fase].includes(r.num)?', recuperación activa':''):'';
   if(r.tipo==='M')return L+', el mínimo'+(s?' de la '+s.toLowerCase():'');
   return L+', '+s;}
