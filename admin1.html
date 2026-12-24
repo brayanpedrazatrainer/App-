@@ -732,10 +732,10 @@ async function entQ(q){const r=await q;if(r.error)throw r.error;return r.data||[
 // "Contigo" = Brayan lo registró en este panel o el día estaba como presencial; si no, lo hizo ella en su app (Tu Reino).
 const ENT_SRC={B:{t:'Contigo',c:'#c7372c'},A:{t:'En la app',c:'#257de0'}};
 async function entPag(q){let L=[];for(let i=0;;i+=1000){const d=await entQ(q().range(i,i+999));L=L.concat(d);if(d.length<1000)return L;}}
-function entFuente(f){const r=entFila(f);return S.ent.regs.some(x=>x.fecha===f)||(r&&r.session_mode==='Con Brayan')?'B':'A';}
+function entFuente(f){const r=entFila(f);return S.ent.asis.has(f)||S.ent.regs.some(x=>x.fecha===f)||(r&&r.session_mode==='Con Brayan')?'B':'A';}
 function entEntrenos(){
   const E=S.ent,d={},pon=f=>{if(!d[f])d[f]=entFuente(f);};
-  E.sched.forEach(r=>{if(r.status==='completed')pon(r.scheduled_date);});E.comps.forEach(c=>pon(c.completed_on));E.regs.forEach(r=>pon(r.fecha));
+  E.sched.forEach(r=>{if(r.status==='completed')pon(r.scheduled_date);});E.comps.forEach(c=>pon(c.completed_on));E.regs.forEach(r=>pon(r.fecha));E.asis.forEach(pon);
   return d;
 }
 function entLeyenda(b,a){return `<p style="font-size:13.5px;margin-bottom:12px">${[['B',b],['A',a]].map(x=>`<span style="white-space:nowrap;margin-right:16px"><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:${ENT_SRC[x[0]].c};margin-right:6px"></span>${ENT_SRC[x[0]].t} <b>${x[1]}</b></span>`).join('')}</p>`;}
@@ -797,6 +797,7 @@ async function entAbrir(cid,fecha,vista){
     }
     E.vars={};(await entQ(sb.from('variantes').select('*'))).forEach(v=>{E.vars[v.familia+'_'+v.escenario]=v;});
     E.regs=await entQ(sb.from('entreno_registros').select('*').eq('client_id',cid).order('fecha',{ascending:false}).order('id').limit(1000));
+    E.asis=new Set(E.regs.filter(r=>r.clave==='asistencia').map(r=>r.fecha));E.regs=E.regs.filter(r=>r.clave!=='asistencia');
     E.comps=await entPag(()=>sb.from('exercise_completions').select('exercise_id,set_number,completed_on').eq('client_id',cid).gte('completed_on',fechaMas(desde,-7)).lte('completed_on',hasta).order('id'));
     E.carga=await entQ(sb.from('carga_log').select('exercise_id,fecha,fase,kg,esfuerzo').eq('client_id',cid).order('fecha',{ascending:false}).limit(300));
     const faltan=Array.from(new Set(E.comps.concat(E.carga).map(x=>x.exercise_id).filter(x=>x&&!E.ex[x])));
@@ -1024,10 +1025,10 @@ function rEntClienta(){
   let h=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><button onclick="entAbrirLista()" style="min-height:44px;background:#fff;border:none;padding:0 16px;border-radius:10px;font-weight:700;font-size:14px">← Clientas</button>
     <span id="ent-estado" role="status" style="font-size:13px;font-weight:600;color:#5f5e5a">${entEstadoTxt()}</span></div>
     <p style="font-size:21px;font-weight:900">${esc(c.name)}</p><p style="font-size:13px;color:#5f5e5a;margin-bottom:12px">Nivel ${c.nivel||2} · ${NIVELES[c.nivel||2]}${c.sub_perfil?' · '+esc(c.sub_perfil.replace(/_/g,' ')):''}</p>
-    <div style="display:flex;gap:4px;background:#e2e1dc;border-radius:12px;padding:4px;margin-bottom:14px">${[['sesion','Sesión'],['mes','Mes'],['avance','Seguimiento']].map(v=>`<button onclick="S.ent.vista='${v[0]}';render()" aria-pressed="${E.vista===v[0]}" style="flex:1;min-height:42px;border:none;border-radius:9px;font-weight:700;font-size:14px;background:${E.vista===v[0]?'#fff':'none'};color:#191211">${v[1]}</button>`).join('')}</div>`;
+    <div style="display:flex;gap:4px;background:#e2e1dc;border-radius:12px;padding:4px;margin-bottom:14px">${[['sesion','Sesión'],['mes','Mes'],['avance','Seguimiento'],['historia','Historia']].map(v=>`<button onclick="${v[0]==='historia'?'histAbrir()':`S.ent.vista='${v[0]}';render()`}" aria-pressed="${E.vista===v[0]}" style="flex:1;min-height:42px;border:none;border-radius:9px;font-weight:700;font-size:14px;background:${E.vista===v[0]?'#fff':'none'};color:#191211">${v[1]}</button>`).join('')}</div>`;
   if(E.cargando)return h+`<p style="font-size:14px;color:#5f5e5a">Cargando…</p>`;
   if(E.error)return h+`<p style="font-size:14px;color:${C.pr};margin-bottom:8px">No se pudo cargar: ${esc(E.error)}</p><button onclick="entAbrir(S.ent.cid,S.ent.fecha)" style="${entSel('font-weight:700')}">Reintentar</button>`;
-  return h+(E.vista==='mes'?rEntMes():E.vista==='avance'?rEntAvance():rEntSesion());
+  return h+(E.vista==='mes'?rEntMes():E.vista==='avance'?rEntAvance():E.vista==='historia'?rEntHistoria():rEntSesion());
 }
 function entFaseChip(f){const m=calcMotorPhase(S.ent.cl,f),fi=m&&FASE_INFO[m.fase];return fi?`<span style="background:${fi.color};color:#fff;border-radius:20px;padding:4px 11px;font-size:13px;font-weight:700">${fi.label}, día ${m.dia} · ${INTENCION[m.fase]}</span>`:'';}
 function rEntSesion(){
@@ -1188,6 +1189,177 @@ function rEntAvance(){
   const notas=Object.values(E.dias).filter(d=>d.nota||d.minutos).sort((a,b)=>a.fecha<b.fecha?1:-1);
   h+=`<div style="${ENT_BOX}"><p style="${ENT_H}">Notas de tus sesiones</p>${notas.length?notas.slice(0,40).map(d=>`<button onclick="entIr('${d.fecha}')" style="display:block;width:100%;text-align:left;border:none;border-top:1px solid #eee;background:none;padding:10px 0;font-size:14px;color:#191211"><b>${entFecha(d.fecha)}</b>${d.minutos?' · '+d.minutos+' min':''}${d.nota?`<br><span style="white-space:pre-wrap;line-height:1.45">${esc(d.nota)}</span>`:''}</button>`).join(''):`<p style="font-size:14px;color:#5f5e5a">Lo que escribas al cerrar cada entreno queda aquí.</p>`}</div>`;
   return h;
+}
+
+// ── HISTORIA: todos los días entrenados desde el primero, y el informe que Brayan le entrega a la clienta ──
+// Solo lee. Lo único que escribe es la asistencia de un día pasado (entreno_registros, clave 'asistencia'), que la app no ve.
+const HIST_MED=[
+  {k:'fat_pct',n:'Grasa corporal',u:'%',q:'La parte de tu cuerpo que es grasa',b:-1},
+  {k:'muscle_pct',n:'Músculo',u:'%',q:'Lo que te da fuerza y firmeza',b:1},
+  {k:'body_age',n:'Edad corporal',u:' años',q:'La edad que la báscula calcula para tu cuerpo',b:-1},
+  {k:'cintura',n:'Cintura',u:' cm',q:'Medida con metro',b:-1},
+  {k:'visceral_fat',n:'Grasa visceral',u:'',q:'El nivel de grasa que rodea tus órganos',b:-1},
+  {k:'peso',n:'Peso',u:' kg',q:'Lo que marca la báscula',b:0}];
+const HIST_PAT={'Sentadilla':'Sentarte y pararte con fuerza','Bisagra':'Recoger algo del piso cuidando tu espalda','Empujar':'Empujar y subir cosas por encima de ti','Jalar':'Halar hacia ti y tener una espalda firme','Rotación':'Girar con el abdomen firme','Marcha':'Caminar y subir escaleras','Cargada':'Llevar peso, como las bolsas del mercado'};
+async function histAbrir(){
+  const E=S.ent;E.vista='historia';E.hist=null;E.histErr=null;E.hDia=null;E.inf=null;render();
+  try{
+    if(entCola().length)await entVaciar();
+    const c=E.cid,hoy=hoyLocal(),H={};
+    H.sched=await entPag(()=>sb.from('scheduled_sessions').select('id,scheduled_date,status,session_id,session_mode').eq('client_id',c).lte('scheduled_date',hoy).order('id'));
+    H.comps=await entPag(()=>sb.from('exercise_completions').select('exercise_id,set_number,completed_on').eq('client_id',c).order('id'));
+    H.regs=await entPag(()=>sb.from('entreno_registros').select('*').eq('client_id',c).order('id'));
+    H.carga=await entPag(()=>sb.from('carga_log').select('exercise_id,fecha,kg').eq('client_id',c).order('id'));
+    H.med=await entQ(sb.from('measurements').select('*').eq('client_id',c).order('measurement_date'));
+    H.ses={};H.ex={};
+    const un=L=>Array.from(new Set(L.filter(Boolean))),si=un(H.sched.filter(r=>r.status==='completed'||H.comps.some(x=>x.completed_on===r.scheduled_date)).map(r=>r.session_id)),ei=un(H.comps.concat(H.carga).map(x=>x.exercise_id));
+    for(let i=0;i<si.length;i+=60)(await entQ(sb.from('sessions').select('id,session_type').in('id',si.slice(i,i+60)))).forEach(s=>{H.ses[s.id]=s;});
+    for(let i=0;i<ei.length;i+=60)(await entQ(sb.from('exercises').select('*').in('id',ei.slice(i,i+60)))).forEach(x=>{H.ex[x.id]=x;});
+    E.hist=H;
+  }catch(e){console.error(e);E.histErr=e.message||String(e);}
+  if(S.ent===E)render();
+}
+function histDatos(){
+  const E=S.ent,H=E.hist,hoy=hoyLocal(),con={},D={};
+  H.sched.forEach(r=>{if(r.session_mode==='Con Brayan')con[r.scheduled_date]=1;});H.regs.forEach(r=>{con[r.fecha]=1;});
+  const pon=f=>{if(f<=hoy)D[f]=con[f]?'B':'A';};
+  H.sched.forEach(r=>{if(r.status==='completed')pon(r.scheduled_date);});H.comps.forEach(c=>pon(c.completed_on));H.regs.forEach(r=>pon(r.fecha));
+  const dias=Object.keys(D).sort(),ini=dias.concat(H.med.map(m=>m.measurement_date)).sort()[0]||hoy;
+  const sem=new Set(dias.map(entLunes));let racha=0,run=0,nsem=0;
+  for(let l=entLunes(ini);l<=hoy;l=fechaMas(l,7)){nsem++;run=sem.has(l)?run+1:0;racha=Math.max(racha,run);}
+  const pat={};let series=0;
+  H.comps.forEach(c=>{series++;const p=patronDe(H.ex[c.exercise_id]);if(p)pat[p]=(pat[p]||0)+1;});
+  H.regs.forEach(r=>{if(r.exercise_id||r.clave==='asistencia')return;series++;if(r.patron)pat[r.patron]=(pat[r.patron]||0)+1;});
+  // Pesos: primero contra último, por ejercicio
+  const K={},kg=(n,f,v)=>{if(!v)return;const m=K[n]=K[n]||{};m[f]=Math.max(m[f]||0,+v);};
+  H.regs.forEach(r=>kg(r.nombre,r.fecha,r.kg));
+  H.carga.forEach(c=>{const x=H.ex[c.exercise_id];if(x)kg(x.name.replace(/\s*\([^)]*\)\s*$/,''),c.fecha,c.kg);});
+  const fuerza=Object.keys(K).map(n=>{const f=Object.keys(K[n]).sort();return{n:n,a:K[n][f[0]],b:K[n][f[f.length-1]],v:f.length};}).filter(x=>x.v>1&&x.b>x.a).sort((x,y)=>y.b/y.a-x.b/x.a).slice(0,5);
+  const med=HIST_MED.map(m=>{const v=H.med.filter(x=>x[m.k]!==null&&x[m.k]!==undefined&&+x[m.k]>0).map(x=>({f:x.measurement_date,v:+x[m.k]}));return Object.assign({v:v},m);}).filter(m=>m.v.length>1);
+  const meses=[];for(let m=ini.slice(0,7);m<=hoy.slice(0,7);){meses.push(m);const d=new Date(+m.slice(0,4),+m.slice(5,7),1);m=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
+  return{D:D,dias:dias,ini:ini,hoy:hoy,B:dias.filter(f=>D[f]==='B').length,A:dias.filter(f=>D[f]==='A').length,sem:sem.size,nsem:nsem,racha:racha,series:series,pat:pat,fuerza:fuerza,med:med,meses:meses};
+}
+function histDia(f){
+  const E=S.ent,H=E.hist;
+  if(!E.hMarcar){E.hDia=E.hDia===f?null:f;return render();}
+  if(f>hoyLocal())return;
+  const ya=H.regs.find(r=>r.fecha===f&&r.clave==='asistencia');
+  if(!ya&&histDatos().D[f]==='B')return alert('Ese día ya cuenta como entreno contigo.');
+  const p={client_id:E.cid,fecha:f,clave:'asistencia',serie:0,nombre:'Entreno presencial',hecha:!ya};
+  if(ya){H.regs=H.regs.filter(r=>r!==ya);E.asis.delete(f);}else{H.regs.push(Object.assign({},p));E.asis.add(f);}
+  E.inf=null;entEnviar('entreno_serie',p);render();
+}
+function histDetalle(f,T){
+  const E=S.ent,H=E.hist,r=H.sched.find(x=>x.scheduled_date===f),m={};
+  if(!T.D[f])return `<p style="font-size:14px;color:#5f5e5a;padding:10px 0">${entFecha(f)}: sin entreno marcado.</p>`;
+  H.comps.filter(c=>c.completed_on===f).forEach(c=>{const x=H.ex[c.exercise_id],n=x?limpiarNombre(x.name).replace(/\s*\([^)]*\)\s*$/,''):'Ejercicio';m[n]=(m[n]||0)+1;});
+  H.regs.filter(x=>x.fecha===f&&!x.exercise_id&&x.clave!=='asistencia').forEach(x=>{m[x.nombre]=(m[x.nombre]||0)+1;});
+  const L=Object.keys(m);
+  return `<div style="border-top:1px solid #eee;margin-top:10px;padding-top:10px;font-size:14px;line-height:1.5"><b>${entFecha(f,{weekday:'long',day:'numeric',month:'long'})}</b><br>${ENT_SRC[T.D[f]].t}${r&&H.ses[r.session_id]?', '+esc(entNombreSes(H.ses[r.session_id].session_type)):''}<br><span style="color:#5f5e5a">${L.length?L.map(n=>esc(n)+' ('+m[n]+')').join(', '):'Sin ejercicios marcados ese día.'}</span></div>`;
+}
+const HIST_MSJ='Todo lo que ves aquí lo hiciste tú, un día a la vez. Este registro queda guardado conmigo, así que cuando quieras seguir, empezamos desde donde vas hoy y con todo lo que ya sé de tu cuerpo.';
+function rEntHistoria(){
+  const E=S.ent;
+  if(E.histErr)return `<p style="font-size:14px;color:${C.pr};margin-bottom:8px">No se pudo cargar: ${esc(E.histErr)}</p><button onclick="histAbrir()" style="${entSel('font-weight:700')}">Reintentar</button>`;
+  if(!E.hist)return `<p style="font-size:14px;color:#5f5e5a">Cargando toda su historia…</p>`;
+  const T=histDatos(),dato=(n,t)=>`<div><p style="font-size:21px;font-weight:900">${n}</p><p style="font-size:13px;color:#5f5e5a;line-height:1.3">${t}</p></div>`;
+  let h=`<div style="${ENT_BOX}"><p style="${ENT_H}">Desde el ${entFecha(T.ini,{day:'numeric',month:'long',year:'numeric'})}</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px">${dato(T.dias.length,'días entrenados')}${dato(T.sem+' de '+T.nsem,'semanas con entreno')}${dato(T.racha,'semanas seguidas, su mejor racha')}${dato(T.series,'series marcadas')}</div>${entLeyenda(T.B,T.A)}
+    <button onclick="S.ent.hMarcar=!S.ent.hMarcar;S.ent.hDia=null;render()" aria-pressed="${!!E.hMarcar}" style="width:100%;min-height:46px;border-radius:10px;border:2px solid ${E.hMarcar?ENT_SRC.B.c:C.g3};background:${E.hMarcar?ENT_SRC.B.c:'#fff'};color:${E.hMarcar?'#fff':'#191211'};font-size:14.5px;font-weight:700">${E.hMarcar?'Listo, terminé de marcar':'Marcar días que entrenó contigo'}</button>
+    <p style="font-size:13px;color:#5f5e5a;margin-top:8px;line-height:1.45">${E.hMarcar?'Toca en el mapa cada día que entrenaron juntos. Si te equivocas, tócalo otra vez.':'Úsalo para los presenciales de antes, que nadie marcó. Solo suman aquí, no cambian nada en su app.'}</p></div>`;
+  h+=`<div style="${ENT_BOX}"><p style="${ENT_H}">Informe para ella</p><p style="font-size:14px;color:#5f5e5a;line-height:1.45;margin-bottom:10px">Una imagen con su mapa y lo que ganó, lista para enviarle por WhatsApp.</p>
+    <label style="display:block;font-size:14px;font-weight:700;margin-bottom:4px" for="inf-nombre">Nombre en el informe</label><input id="inf-nombre" value="${esc(E.infNombre===undefined?E.cl.name:E.infNombre)}" oninput="S.ent.infNombre=this.value" style="${entSel('width:100%;font-size:16px;margin-bottom:10px')}">
+    <label style="display:flex;align-items:center;gap:10px;min-height:44px;font-size:14.5px"><input type="checkbox" ${E.infMed===false?'':'checked'} onchange="S.ent.infMed=this.checked" style="width:20px;height:20px">Incluir sus medidas</label>
+    <label style="display:block;font-size:14px;font-weight:700;margin:6px 0 4px" for="inf-msj">Tu mensaje</label><textarea id="inf-msj" rows="5" oninput="S.ent.infMsj=this.value" style="${entSel('width:100%;font-size:16px;line-height:1.4;margin-bottom:10px')}">${esc(E.infMsj===undefined?HIST_MSJ:E.infMsj)}</textarea>
+    <button onclick="infCrear()" style="width:100%;min-height:48px;border:none;border-radius:10px;background:#191211;color:#fff;font-size:15px;font-weight:700">${E.inf?'Volver a crear':'Crear informe'}</button>
+    ${E.inf?`<img src="${E.inf}" alt="Informe de ${esc(E.cl.name)}: ${T.dias.length} días entrenados, ${T.B} contigo y ${T.A} en la app" style="display:block;width:100%;border:1px solid ${C.g3};border-radius:10px;margin:12px 0"><div style="display:flex;gap:8px"><button onclick="infDescargar()" style="flex:1;min-height:48px;border:none;border-radius:10px;background:${C.pr};color:#fff;font-size:15px;font-weight:700">Descargar</button>${navigator.share?`<button onclick="infCompartir()" style="flex:1;min-height:48px;border:2px solid #191211;border-radius:10px;background:#fff;color:#191211;font-size:15px;font-weight:700">Compartir</button>`:''}</div>`:''}</div>`;
+  h+=T.meses.slice().reverse().map(m=>{
+    const nd=+entFinMes(m).slice(8),n=T.dias.filter(f=>f.slice(0,7)===m).length;
+    let g='<span></span>'.repeat((new Date(m+'-01T12:00:00').getDay()+6)%7);
+    for(let i=1;i<=nd;i++){const f=m+'-'+String(i).padStart(2,'0'),s=T.D[f],fut=f>T.hoy;
+      g+=`<button ${fut?'disabled':''} onclick="histDia('${f}')" aria-label="${entFecha(f)}${s?', '+ENT_SRC[s].t.toLowerCase():', sin entreno'}" style="height:40px;border-radius:8px;border:2px solid ${E.hDia===f?'#191211':'transparent'};background:${s?ENT_SRC[s].c:'#f1f0eb'};color:${s?'#fff':fut?'#b9b8b2':'#5f5e5a'};font-size:14px;font-weight:${s?800:400}">${i}</button>`;}
+    return `<div style="${ENT_BOX}"><p style="display:flex;justify-content:space-between;font-size:15px;margin-bottom:8px"><b>${entFecha(m+'-01',{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase())}</b><span style="color:#5f5e5a">${n} ${n===1?'día':'días'}</span></p><div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">${g}</div>${E.hDia&&E.hDia.slice(0,7)===m?histDetalle(E.hDia,T):''}</div>`;}).join('');
+  return h;
+}
+
+// Informe: se dibuja en un canvas de 1080 px de ancho (una sola imagen, sin librerías ni servidor)
+async function infFuentes(){
+  if(!document.getElementById('inf-fuentes')){const l=document.createElement('link');l.id='inf-fuentes';l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=Anton+SC&family=Barlow+Semi+Condensed:wght@500;700&display=swap';
+    await Promise.race([new Promise(r=>{l.onload=l.onerror=r;document.head.appendChild(l);}),new Promise(r=>setTimeout(r,4000))]);}
+  try{await Promise.race([Promise.all(['60px "Anton SC"','500 30px "Barlow Semi Condensed"','700 30px "Barlow Semi Condensed"'].map(f=>document.fonts.load(f,'Añáé'))),new Promise(r=>setTimeout(r,4000))]);}catch(e){}
+}
+function infDibujar(g,T,o){
+  const W=1080,M=64,A=W-2*M,TI='#191211',GR='#5f5a55',tx=(s,x,y,f,c,al)=>{g.font=f;g.fillStyle=c;g.textAlign=al||'left';g.fillText(s,x,y);};
+  const an=n=>`400 ${n}px "Anton SC",Impact,sans-serif`,ba=(n,b)=>`${b?700:500} ${n}px "Barlow Semi Condensed","Segoe UI",Roboto,sans-serif`;
+  const caja=(x,y,w,h,r,c)=>{g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill();};
+  const parr=(s,x,y,w,f,c,lh)=>{g.font=f;let l='';String(s).split('\n').forEach(p=>{l='';p.split(/\s+/).forEach(q=>{const t=l?l+' '+q:q;if(l&&g.measureText(t).width>w){tx(l,x,y,f,c);y+=lh;g.font=f;l=q;}else l=t;});tx(l,x,y,f,c);y+=lh;g.font=f;});return y;};
+  const fe=(f,a)=>new Date(f+'T12:00:00').toLocaleDateString('es-CO',a?{day:'numeric',month:'long',year:'numeric'}:{day:'numeric',month:'short'}).replace(/\./g,''),num=v=>(Math.round(v*10)/10).toLocaleString('es-CO'),pl=(n,a,b)=>n===1?a:b;
+  g.fillStyle='#f7f4ef';g.fillRect(0,0,W,g.canvas.height);
+  // Encabezado
+  g.fillStyle=TI;g.fillRect(0,0,W,330);
+  tx('Tu camino en Gym Cíclico',M,92,ba(34,true),'#f0b7b1');
+  let s=112;g.font=an(s);while(g.measureText(o.nombre).width>A&&s>50){s-=4;g.font=an(s);}tx(o.nombre,M,212,an(s),'#fff');
+  tx('Del '+fe(T.ini,1)+' al '+fe(T.hoy,1),M,278,ba(32),'#e6e0da');
+  let y=420;const tit=t=>{tx(t,M,y,an(52),TI);y+=26;};
+  // Cifras
+  tx(String(T.dias.length),M,y+120,an(190),'#c7372c');g.font=an(190);const nx=M+g.measureText(String(T.dias.length)).width+34;
+  tx(pl(T.dias.length,'día entrenado','días entrenados'),nx,y+58,an(58),TI);
+  tx([T.B?T.B+' conmigo':'',T.A?T.A+' por tu cuenta en la app':''].filter(Boolean).join(' y '),nx,y+110,ba(34),GR);
+  y+=190;const cw=(A-2*24)/3;
+  [[T.sem,pl(T.sem,'semana en la que entrenaste','semanas en las que entrenaste')],[T.racha,pl(T.racha,'semana seguida, tu mejor racha','semanas seguidas, tu mejor racha')],[T.series.toLocaleString('es-CO'),'series que dejaste marcadas']].forEach((d,i)=>{const x=M+i*(cw+24);caja(x,y,cw,176,18,'#fff');tx(String(d[0]),x+26,y+76,an(56),TI);parr(d[1],x+26,y+116,cw-44,ba(28),GR,32);});
+  y+=264;
+  // Mapa
+  tit('El mapa de tus entrenos');y+=26;
+  let lx=M;[['B','Conmigo'],['A','Por tu cuenta, en la app']].forEach(k=>{caja(lx,y-24,28,28,7,ENT_SRC[k[0]].c);tx(k[1],lx+40,y,ba(30),TI);lx+=40+g.measureText(k[1]).width+44;});y+=44;
+  const mw=(A-2*40)/3,ce=mw/7;let alto=0;
+  T.meses.forEach((m,i)=>{const c=i%3;if(i&&!c){y+=alto+40;alto=0;}
+    const x=M+c*(mw+40),d1=(new Date(m+'-01T12:00:00').getDay()+6)%7,nd=+entFinMes(m).slice(8);
+    tx(new Date(m+'-01T12:00:00').toLocaleDateString('es-CO',{month:'long'}).replace(/^./,q=>q.toUpperCase())+(m.slice(5)==='01'||!i?' '+m.slice(0,4):''),x,y+28,ba(30,true),TI);
+    for(let k=1;k<=nd;k++){const p=d1+k-1,cx=x+(p%7)*ce,cy=y+48+Math.floor(p/7)*ce,f=m+'-'+String(k).padStart(2,'0'),q=T.D[f];
+      caja(cx+2,cy+2,ce-4,ce-4,8,q?ENT_SRC[q].c:'#e9e4dc');if(f<=T.hoy&&f>=T.ini)tx(String(k),cx+ce/2,cy+ce/2+7,ba(20,!!q),q?'#fff':'#6f6963','center');}
+    alto=Math.max(alto,48+Math.ceil((d1+nd)/7)*ce);});
+  y+=alto+90;
+  // Cuerpo
+  if(o.medidas&&T.med.length){
+    tit('Lo que cambió en tu cuerpo');y+=20;tx('De tu primera medición a la más reciente',M,y,ba(30),GR);y+=34;
+    const w2=(A-24)/2;T.med.forEach((m,i)=>{const x=M+(i%2)*(w2+24),yy=y+Math.floor(i/2)*(250+24),p=m.v[0],u=m.v[m.v.length-1],d=Math.round((u.v-p.v)*10)/10,bien=d&&m.b&&Math.sign(d)===m.b;
+      caja(x,yy,w2,250,18,'#fff');tx(m.n,x+26,yy+46,ba(34,true),TI);tx(m.q,x+26,yy+80,ba(24),GR);
+      tx(num(u.v)+m.u,x+26,yy+154,an(58),TI);
+      const t=d?(d<0?'Bajó ':'Subió ')+num(Math.abs(d))+(m.u==='%'?' puntos':m.u):'Se mantuvo';
+      g.font=ba(28,true);const tw=g.measureText(t).width;caja(x+26,yy+186,tw+28,42,21,bien?'#dcefe0':'#ece7df');tx(t,x+40,yy+216,ba(28,true),bien?'#14532d':TI);
+      tx('Antes '+num(p.v)+m.u,x+tw+68,yy+216,ba(25),GR);
+      // línea de sus mediciones
+      const X0=x+w2-172,X1=x+w2-34,Y0=yy+104,Y1=yy+154,t0=+new Date(p.f),t1=+new Date(u.f),vs=m.v.map(q=>q.v),mn=Math.min.apply(null,vs),mx=Math.max.apply(null,vs),PX=q=>X0+(+new Date(q.f)-t0)/((t1-t0)||1)*(X1-X0),PY=q=>mx===mn?(Y0+Y1)/2:Y1-(q.v-mn)/(mx-mn)*(Y1-Y0);
+      g.strokeStyle='#94908a';g.lineWidth=4;g.lineJoin=g.lineCap='round';g.beginPath();m.v.forEach((q,j)=>j?g.lineTo(PX(q),PY(q)):g.moveTo(PX(q),PY(q)));g.stroke();
+      m.v.forEach((q,j)=>{g.beginPath();g.arc(PX(q),PY(q),j===m.v.length-1?9:6,0,7);g.fillStyle=j===m.v.length-1?'#c7372c':'#94908a';g.fill();});});
+    y+=Math.ceil(T.med.length/2)*274;tx('Mediciones del '+fe(T.med[0].v[0].f)+' al '+fe(T.med[0].v[T.med[0].v.length-1].f)+'. Los porcentajes y la edad son estimados por báscula.',M,y+16,ba(24),GR);y+=108;
+  }
+  // Fuerza
+  if(T.fuerza.length){tit('La fuerza que ganaste');y+=22;T.fuerza.forEach(x=>{caja(M,y,A,84,16,'#fff');tx(x.n,M+26,y+53,ba(32,true),TI);tx('de '+num(x.a)+' a '+num(x.b)+' kg',W-M-26,y+54,ba(34,true),'#c7372c','right');y+=98;});y+=76;}
+  // Patrones
+  const P=PATRONES.filter(p=>T.pat[p]).sort((a,b)=>T.pat[b]-T.pat[a]);
+  if(P.length){tit('Para qué entrenaste');y+=20;tx('Series de fuerza que hiciste para cada movimiento de tu vida diaria',M,y,ba(30),GR);y+=52;const mx=T.pat[P[0]];
+    P.forEach(p=>{tx(HIST_PAT[p],M,y,ba(31,true),TI);tx(String(T.pat[p]),W-M,y,ba(32,true),TI,'right');g.fillStyle='#c7372c';g.beginPath();g.roundRect(M,y+14,Math.max(10,A*T.pat[p]/mx),22,[0,7,7,0]);g.fill();y+=82;});y+=54;}
+  // Mensaje
+  if(o.msj){g.font=ba(36);const y0=y-10;let n=0;o.msj.split('\n').forEach(p=>{let l='';p.split(/\s+/).forEach(q=>{const t=l?l+' '+q:q;if(l&&g.measureText(t).width>A-88){n++;l=q;}else l=t;});n++;});
+    const hh=n*48+150;caja(M,y0,A,hh,22,TI);const yf=parr(o.msj,M+44,y0+72,A-88,ba(36),'#fff',48);tx('Brayan Pedraza',M+44,yf+22,an(40),'#f0b7b1');y=y0+hh+70;}
+  tx('Brayan Pedraza, entrenador personal',M,y,ba(28,true),TI);tx('brayanpedrazatrainer.com',W-M,y,ba(28),GR,'right');
+  return y+50;
+}
+async function infCrear(){
+  const E=S.ent;await infFuentes();
+  const T=histDatos();if(!T.dias.length){alert('Todavía no hay días entrenados para mostrar.');return;}
+  const o={nombre:(E.infNombre===undefined?E.cl.name:E.infNombre).trim()||E.cl.name,medidas:E.infMed!==false,msj:(E.infMsj===undefined?HIST_MSJ:E.infMsj).trim()};
+  const c=document.createElement('canvas');c.width=1080;c.height=10;const alto=Math.ceil(infDibujar(c.getContext('2d'),T,o));
+  c.height=alto;infDibujar(c.getContext('2d'),T,o);
+  const b=await new Promise(r=>c.toBlob(r,'image/png'));if(!b){alert('No se pudo crear la imagen.');return;}
+  if(E.inf)URL.revokeObjectURL(E.inf);E.infBlob=b;E.inf=URL.createObjectURL(b);if(S.ent===E)render();
+}
+function infArchivo(){return 'Informe '+S.ent.cl.name.replace(/[\\/:*?"<>|]/g,'')+' '+hoyLocal()+'.png';}
+function infDescargar(){const a=document.createElement('a');a.href=S.ent.inf;a.download=infArchivo();document.body.appendChild(a);a.click();a.remove();}
+async function infCompartir(){
+  const f=new File([S.ent.infBlob],infArchivo(),{type:'image/png'});
+  if(!navigator.canShare||!navigator.canShare({files:[f]}))return infDescargar();
+  try{await navigator.share({files:[f]});}catch(e){if(e.name!=='AbortError')infDescargar();}
 }
 
 // ── GENERADOR DE MES ──────────────────────────────────────────────
