@@ -95,6 +95,7 @@ function rClients(){
     <p style="font-size:13px;color:${C.g2}">Ve a ➕ Nueva clienta para comenzar.</p>
   </div>`;
   return`
+    ${rRetoAdmin()}
     <p style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.1em;color:${C.g2};margin-bottom:10px">${S.clients.length} clienta${S.clients.length!==1?'s':''}</p>
     ${S.clients.map(c=>{
       const prog=S.programs.find(p=>p.id===c.prog_id);
@@ -1594,6 +1595,43 @@ async function loadData(){
   loadClasesAdmin();
   loadCaminoAdmin();
   loadRevisionAdmin();
+  loadRetoAdmin();
+}
+
+// ── ¿LE ESTÁ QUEDANDO FÁCIL? (2026-12-28) ──
+// Lee lo que ellas marcan en la app (carga_log) y los entrenos completados, y avisa a quién hay que subirle el reto.
+async function loadRetoAdmin(){
+  try{
+    const hoy=hoyLocal(),d14=fechaMas(hoy,-14),d28=fechaMas(hoy,-28);
+    const c=await sb.from('carga_log').select('client_id,exercise_id,fecha,kg,esfuerzo').gte('fecha',d28).order('fecha').limit(1000);
+    const s=await sb.from('scheduled_sessions').select('client_id,scheduled_date').eq('status','completed').gte('scheduled_date',d14).lte('scheduled_date',hoy).limit(1000);
+    if(c.error||s.error)throw (c.error||s.error);
+    set({retoAdmin:retoAvisos(c.data||[],s.data||[],d14)});
+  }catch(e){console.error(e);set({retoAdmin:{error:String(e.message||e)}});}
+}
+function retoAvisos(carga,hechas,d14){
+  const L=[];
+  (S.clients||[]).filter(c=>!c.is_admin&&c.plan&&c.estado!=='pausada').forEach(c=>{
+    const R=carga.filter(r=>r.client_id===c.id),R14=R.filter(r=>r.fecha>=d14),n=hechas.filter(h=>h.client_id===c.id).length;
+    const sob=R14.filter(r=>r.esfuerzo===1).length,av=[];
+    if(sob>=2)av.push([3,'Marcó Sobrada '+sob+' veces en 14 días. Súbele el peso o la versión.']);
+    if(n>=3&&!R14.length)av.push([2,'Entrenó '+n+' veces en 14 días y no ha dicho cómo se siente. Pregúntale.']);
+    if(R14.length>=8&&R14.every(r=>r.esfuerzo===2))av.push([2,'Marcó Justa las '+R14.length+' veces. Revisa en persona o por video si de verdad le cuesta.']);
+    if(R14.length>=5&&!R14.some(r=>r.kg))av.push([1,'No está anotando con cuánto peso entrena.']);
+    // Mismo ejercicio, mismo peso, 3 días o más, sin llegar al límite
+    const ej={};R.forEach(r=>{if(r.kg&&r.esfuerzo!==3)(ej[r.exercise_id]=ej[r.exercise_id]||[]).push(+r.kg);});
+    const quietos=Object.values(ej).filter(k=>k.length>=3&&k.slice(-3).every(x=>x===k[k.length-1])).length;
+    if(quietos)av.push([2,'Lleva 3 veces con el mismo peso en '+quietos+(quietos===1?' ejercicio.':' ejercicios.')]);
+    if(av.length)L.push({id:c.id,n:c.name,av:av.sort((a,b)=>b[0]-a[0]).map(x=>x[1]),p:Math.max.apply(null,av.map(x=>x[0]))});
+  });
+  return{L:L.sort((a,b)=>b.p-a.p)};
+}
+function rRetoAdmin(){
+  const K=S.retoAdmin;if(!K)return '';
+  const caja=x=>`<div style="background:#fff;border:1px solid #e8c9a0;border-radius:14px;padding:14px;margin-bottom:14px"><p style="font-weight:800;font-size:15px;margin-bottom:4px">⚡ ¿Les está quedando fácil?</p>${x}</div>`;
+  if(K.error)return caja(`<p style="font-size:14px;color:${C.pr}">No se pudo revisar: ${esc(K.error)}</p>`);
+  if(!K.L.length)return caja(`<p style="font-size:14px;color:#5f5e5a">Sin avisos en los últimos 14 días.</p>`);
+  return caja(K.L.map(x=>`<button onclick="set({tab:'entrenar'});entAbrir('${x.id}',null,'avance')" style="display:block;width:100%;min-height:44px;text-align:left;background:none;border:none;border-top:1px solid #f0e6da;padding:10px 0;color:#191211"><b style="font-size:14px">${esc(x.n)}</b>${x.av.map(a=>`<span style="display:block;font-size:14px;line-height:1.45;color:#5f5e5a;margin-top:2px">${esc(a)}</span>`).join('')}</button>`).join(''));
 }
 
 // ── REVISIÓN 1:1 (tablas revision_*, aparte de las clientas de la app) ──
