@@ -823,9 +823,17 @@ function entSinCarga(f){ // primera sesión de clienta nueva: sin carga externa
   if(!row||entTipo((E.ses[row.session_id]||{}).session_type)==='R'||String(E.cl.created_at||'').slice(0,10)<'2026-11-04')return false;
   return !E.sched.some(x=>x.status==='completed'&&x.scheduled_date<f&&entTipo((E.ses[x.session_id]||{}).session_type)!=='R')&&!E.regs.some(r=>r.fecha<f&&r.bloque===3);
 }
+// Copia de diaFuerte/sesionFuerte de app.html: check-in perfecto sube un escalón ese día
+const DIA_FUERTE=false; // igual que en app.html
+function entFuerte(f,recup,sin){
+  if(!DIA_FUERTE)return false;
+  const E=S.ent,k=E.checks[f],row=entFila(f);
+  return !!k&&!recup&&!sin&&entSem(f)==='verde'&&k.semaforo==='verde'&&k.energia===3&&k.animo===3&&k.sueno===3&&k.molestias===1
+    &&['luna_nueva','menguante_b','semana_4'].indexOf(entFase(f))<0&&!/^(vuelta|freno|peri_freno|sin_entreno)/.test((row&&row.ajuste)||'');
+}
 function entLista(f){
   const E=S.ent,row=entFila(f),ses=row&&E.ses[row.session_id];
-  const recup=ses&&/recuper/i.test(ses.session_type||''),nivel=E.cl.nivel||2,sem=entSem(f),esc0=entEsc(f),sin=entSinCarga(f),sub=E.cl.sub_perfil||'';
+  const recup=ses&&/recuper/i.test(ses.session_type||''),nivel=E.cl.nivel||2,sem=entSem(f),esc0=entEsc(f),sin=entSinCarga(f),sub=E.cl.sub_perfil||'',fuerte=entFuerte(f,recup,sin);
   let L=(ses?E.exs[ses.id]||[]:[]).map(function(x){
     let n=x.name,v=x.video_url,d=null,kg=x.carga_kg,reps=x.reps_range;
     const f0=x.familia,V=E.vars;let va=null;
@@ -834,9 +842,9 @@ function entLista(f){
     const base=n.replace(/\s*\([^)]*\)\s*$/,''),nota=(n.match(/\(([^)]*)\)\s*$/)||[])[1];
     if(va){d=va.descripcion;if(va.nombre!==base){n=va.nombre;v=va.video_url||v;kg=null;}else n=base;}else n=base;
     let s=x.sets_count||1;
-    if(x.bloque===4)s=Math.max(1,s+(nivel===3?1:nivel===1?-1:0));
+    if(x.bloque===4)s=Math.max(1,s+(nivel===3?1:nivel===1?-1:0)+(fuerte?1:0));
     else if([1,2,5].indexOf(x.bloque)<0){
-      if(!recup){s=Math.max(s,3)+(nivel-1);if(x.bloque===3)reps=repsNivelA(reps,nivel);}
+      if(!recup){s=Math.max(s,3)+(nivel-1);if(x.bloque===3)reps=repsNivelA(reps,Math.min(3,nivel+(fuerte?1:0)));}
       if(sem==='amarillo'&&row.ajuste!=='amarillo')s--;
       if(row.ajuste==='vuelta_larga')s--;
       s=Math.max(1,s);
@@ -1604,7 +1612,7 @@ async function loadRetoAdmin(){
   try{
     const hoy=hoyLocal(),d14=fechaMas(hoy,-14),d28=fechaMas(hoy,-28);
     const c=await sb.from('carga_log').select('client_id,exercise_id,fecha,kg,esfuerzo').gte('fecha',d28).order('fecha').limit(1000);
-    const s=await sb.from('scheduled_sessions').select('client_id,scheduled_date').eq('status','completed').gte('scheduled_date',d14).lte('scheduled_date',hoy).limit(1000);
+    const s=await sb.from('scheduled_sessions').select('client_id,scheduled_date,sensacion').eq('status','completed').gte('scheduled_date',d14).lte('scheduled_date',hoy).limit(1000);
     if(c.error||s.error)throw (c.error||s.error);
     set({retoAdmin:retoAvisos(c.data||[],s.data||[],d14)});
   }catch(e){console.error(e);set({retoAdmin:{error:String(e.message||e)}});}
@@ -1615,7 +1623,10 @@ function retoAvisos(carga,hechas,d14){
     const R=carga.filter(r=>r.client_id===c.id),R14=R.filter(r=>r.fecha>=d14),n=hechas.filter(h=>h.client_id===c.id).length;
     const sob=R14.filter(r=>r.esfuerzo===1).length,av=[];
     if(sob>=2)av.push([3,'Marcó Sobrada '+sob+' veces en 14 días. Súbele el peso o la versión.']);
-    if(n>=3&&!R14.length)av.push([2,'Entrenó '+n+' veces en 14 días y no ha dicho cómo se siente. Pregúntale.']);
+    const se=hechas.filter(h=>h.client_id===c.id&&h.sensacion),fa=se.filter(h=>h.sensacion===1).length,li=se.filter(h=>h.sensacion===3).length;
+    if(fa>=2)av.push([3,'Terminó '+fa+' entrenos sintiéndose sobrada en 14 días. Piensa en subirla de nivel.']);
+    if(li>=2)av.push([3,'Terminó '+li+' entrenos al límite en 14 días. Revisa si necesita bajar un poco.']);
+    if(n>=3&&!R14.length&&!se.length)av.push([2,'Entrenó '+n+' veces en 14 días y no ha dicho cómo se siente. Pregúntale.']);
     if(R14.length>=8&&R14.every(r=>r.esfuerzo===2))av.push([2,'Marcó Justa las '+R14.length+' veces. Revisa en persona o por video si de verdad le cuesta.']);
     if(R14.length>=5&&!R14.some(r=>r.kg))av.push([1,'No está anotando con cuánto peso entrena.']);
     // Mismo ejercicio, mismo peso, 3 días o más, sin llegar al límite

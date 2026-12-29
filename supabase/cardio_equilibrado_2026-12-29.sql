@@ -1,0 +1,7 @@
+-- Reparto de cardio aprobado por Brayan el 2026-12-29 (ya aplicado). Respaldo: tabla respaldo_cardio_20261229.
+-- Por fase:   creciente Skipping, Escaladora, Desplazamientos, Tijera, Polichilenas, Skipping con brazos arriba; llena Tijera, Polichilenas;
+--             menguante A Tijera, Polichilenas, Skipping lateral, Desplantes atrás, Cruce; menguante B Desplazamientos, Escaladora (x2); luna nueva Desplantes atrás, Cruce (x2).
+-- Por semana: 1 Desplazamientos, Escaladora, Skipping, Desplantes atrás, Cruce; 2 Skipping lateral, Polichilenas, Tijera, Escaladora, Cruce;
+--             3 Tijera, Desplazamientos, Polichilenas, Desplantes atrás, Escaladora; 4 Desplazamientos, Polichilenas, Skipping con brazos arriba, Desplantes atrás, Cruce.
+-- Para volver atrás:
+-- update exercises e set name=r.name, familia=r.familia, impacto=r.impacto, video_url=r.video_url from respaldo_cardio_20261229 r where r.id=e.id;

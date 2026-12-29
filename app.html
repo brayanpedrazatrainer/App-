@@ -87,7 +87,7 @@ const sb=createClient(
   'https://brqojlcdtzmqfurztbnm.supabase.co',
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJycW9qbGNkdHptcWZ1cnp0Ym5tIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0ODU0MzgsImV4cCI6MjA5NzA2MTQzOH0.488ohWs2e33EWQ_J_OFfH7GIypItGKBN7GoR6_ymS_4'
 );
-const APP_VERSION='2026.12.29a';
+const APP_VERSION='2026.12.29b';
 // Paleta de El Reino: tinta, paneles marrón oscuro, crema, dorado y rojo de marca
 const C={pr:'#C7372C',dk:'#710D0B',bk:'#0E0B0A',g2:'#A08D82',g3:'rgba(184,150,62,.28)',bg:'#0E0B0A',wh:'#221818',td:'#F2E9DC',tm:'#D8C9B6',tl:'#A08D82',gold:'#B8963E',gs:'#E0C97F'};
 const PHASES=[
@@ -711,7 +711,7 @@ function exListSesion(sess){
   }
   let exList=(sess.ex||[]).map(resolverEx);
   // Nivel en el trabajo principal (no en recuperación activa): cambia repeticiones, peso/banda y descanso
-  const nivel=(S.perfilExt&&S.perfilExt.nivel)||2;
+  const nivel=Math.min(3,((S.perfilExt&&S.perfilExt.nivel)||2)+(sesionFuerte(sess)?1:0));
   if(nivel!==2&&!/recuper/i.test(sess.type||''))exList=exList.map(function(ex){return ex.bloque===3?Object.assign({},ex,{reps:repsNivel(ex.reps,nivel)}):ex;});
   // Sin carga externa: quita el peso sugerido y la palabra de carga; los ejercicios con banda conservan su banda
   if(sinCarga)exList=exList.map(function(ex){
@@ -724,6 +724,21 @@ function exListSesion(sess){
   return exList;
 }
 
+// Check-in perfecto (energía, ánimo y sueño altos, sin molestias): ese día el entreno sube un escalón. En el trabajo principal
+// repeticiones, peso o banda y descanso pasan al nivel siguiente (las series no cambian), sube el peso sugerido y el cardio suma
+// una ronda. No aplica en luna nueva, menguante B ni semana 4, ni al volver de varios días, ni cuando el motor puso freno.
+// No se le explica a la clienta. entFuerte en admin1.html es la copia de esta regla: si una cambia, cambiar la otra.
+const DIA_FUERTE=false; // apagado: falta que Brayan defina la progresion de cada clienta (tambien en admin1.html)
+function diaFuerte(){
+  if(!DIA_FUERTE)return false;
+  const k=S.checkin;
+  return !!k&&k.semaforo==='verde'&&k.energia===3&&k.animo===3&&k.sueno===3&&k.molestias===1
+    &&['luna_nueva','menguante_b','semana_4'].indexOf(getCurrentFase())<0
+    &&!/^(vuelta|freno|peri_freno|sin_entreno)/.test(S.motivoHoy||(S.todaySchedule&&S.todaySchedule.ajuste)||'');
+}
+function sesionFuerte(sess){
+  return !!sess&&!!S.todaySchedule&&sess.id===S.todaySchedule.session_id&&!/recuper/i.test(sess.type||'')&&diaFuerte()&&!primeraSinCarga(sess);
+}
 // Series de un ejercicio según bloque, semáforo y nivel. La usan la lista de la sesión y el modo guiado.
 function seriesEx(ex,sess){
   const sem=(S.checkin&&S.checkin.semaforo)||'verde';
@@ -733,7 +748,7 @@ function seriesEx(ex,sess){
   // Calentamiento y cierre: siempre las series escritas (sin nivel ni semáforo)
   if([1,2,5].indexOf(ex.bloque)>=0)return Math.max(1,n);
   // Cardio por nivel (Brayan 2026-10-27): principiante 4 rondas, intermedia 5, avanzada 6 (sobre las 5 programadas)
-  if(ex.bloque===4)return Math.max(1,n+(nivel===3?1:nivel===1?-1:0));
+  if(ex.bloque===4)return Math.max(1,n+(nivel===3?1:nivel===1?-1:0)+(sesionFuerte(sess)?1:0));
   const esHoy=sess&&S.todaySchedule&&sess.id===S.todaySchedule.session_id;
   // Nivel (excepto sesiones de recuperación activa), Brayan 2026-10-27: todo ejercicio del trabajo principal,
   // programado con 2 o con 3 series, hace 3 en principiante, 4 en intermedia y 5 en avanzada
@@ -894,7 +909,7 @@ function rSess(){
       h+='<button onclick="markSessionDone()" style="width:100%;padding:10px;background:'+C.g2+';color:#fff;border:none;border-radius:9px;font-size:14.5px">Saltar y marcar completada</button>';
       h+='</div>';
     } else {
-      h+='<button onclick="initBatchEsfuerzo()" style="width:100%;padding:15px;'+BTN_ROJO+';color:#fff;border:none;border-radius:13px;font-family:Cinzel,serif;font-weight:700;font-size:14.5px;letter-spacing:.1em;text-transform:uppercase;margin-top:4px">♛ Marcar sesión como completada</button>';
+      h+='<div style="background:'+C.wh+';border-radius:14px;padding:4px 16px 8px;margin-top:8px">'+rSentir('lista')+'</div>';
     }
     }
   }
@@ -932,6 +947,7 @@ function ultimaCarga(ex,cualquierFase){
 function pesoSugerido(ex){
   const u=ultimaCarga(ex);if(!u||!u.kg)return ex.carga_kg||null;
   const sem=S.checkin&&S.checkin.semaforo;
+  if(diaFuerte()&&u.esfuerzo!==3)return sugerirKg({kg:+u.kg,esfuerzo:1});
   return sem==='amarillo'||sem==='rojo'?u.kg:sugerirKg(u,null);
 }
 function chipsCarga(ex,sess){
@@ -1182,6 +1198,7 @@ function guiaTick(){
   }
   guiaPintarReloj();
 }
+function guiaSaltar(){guiaParar();GUIA.seg=0;GUIA.mostrar=false;GUIA.lbl='';cronoBeep(1200,0.4);guiaPintarReloj();}
 function guiaMas(){GUIA.seg+=15;if(GUIA.corre)GUIA.fin+=15000;guiaPintarReloj();}
 function guiaPintarReloj(){
   const w=document.getElementById('g-timer');if(!w)return;
@@ -1189,6 +1206,7 @@ function guiaPintarReloj(){
   const r=document.getElementById('g-reloj'),b=document.getElementById('g-play'),l=document.getElementById('g-lbl');
   if(r){r.textContent=String(Math.floor(GUIA.seg/60)).padStart(2,'0')+':'+String(GUIA.seg%60).padStart(2,'0');r.className='g-reloj'+(GUIA.corre?' corriendo':GUIA.seg<=0?' listo':'');}
   if(l)l.textContent=GUIA.lbl;
+  const sa=document.getElementById('g-saltar');if(sa)sa.style.display=GUIA.lbl==='Descanso'&&GUIA.seg>0?'':'none';
   const so=document.getElementById('g-sonido');if(so&&so.dataset.m!==String(conMusica())){so.dataset.m=String(conMusica());so.innerHTML=sonidoHTML();}
   const p=GUIA.pasos[GUIA.i],tiempo=p&&p.tipo==='tiempo';
   if(b)b.textContent=GUIA.corre?'Pausar':GUIA.seg<=0?(tiempo?'Listo, sigue':'Cerrar'):GUIA.empezo?'Seguir':'Empezar';
@@ -1212,7 +1230,7 @@ function rGuia(){
     c+='<div style="text-align:center;padding:8px 0"><div style="display:flex;justify-content:center;margin-bottom:12px">'+corona(64,'fin')+'</div>';
     c+='<p class="g-titulo" style="font-size:27px">TERMINASTE</p>';
     c+='<p style="font-family:var(--voice);font-style:italic;font-size:17px;color:var(--cream);margin-top:10px;line-height:1.5">Hoy cumpliste contigo, reina.</p>';
-    if(esHoy&&!hecha)c+='<button onclick="markSessionDone()" class="btn-reino" style="width:100%;margin-top:18px;padding:15px;'+BTN_ROJO+';color:#fff;border:none;border-radius:12px;font-family:Cinzel,serif;font-weight:700;font-size:14.5px;letter-spacing:.1em">♛ MARCAR SESIÓN COMPLETADA</button>';
+    if(esHoy&&!hecha)c+=rSentir('guia');
     if(hecha)c+='<p style="margin-top:16px;font-weight:700;color:#4ADE80">✅ Sesión de hoy completada</p>';
     c+='</div>';
   } else {
@@ -1250,7 +1268,7 @@ function rGuia(){
     }
     // Reloj (movilidad, cierre y descansos)
     c+='<div class="g-timer" id="g-timer" style="display:none"><p class="g-timer-lbl" id="g-lbl"></p><div class="g-reloj" id="g-reloj">00:00</div>'
-      +'<div class="g-tbtns"><button class="g-ghost" id="g-play" onclick="guiaPlay()">Empezar</button><button class="g-ghost" onclick="guiaMas()">+15 seg</button></div><div id="g-sonido" style="margin-top:8px;color:var(--gold-soft)">'+sonidoHTML()+'</div></div>';
+      +'<button id="g-saltar" onclick="guiaSaltar()" style="display:none;width:100%;min-height:50px;margin-bottom:10px;border:none;border-radius:11px;background:#C7372C;color:#fff;font-size:15.5px;font-weight:700">Saltar descanso ⏭</button><div class="g-tbtns"><button class="g-ghost" id="g-play" onclick="guiaPlay()">Empezar</button><button class="g-ghost" onclick="guiaMas()">+15 seg</button></div><div id="g-sonido" style="margin-top:8px;color:var(--gold-soft)">'+sonidoHTML()+'</div></div>';
   }
   h+=card(c,'margin-top:14px');
   const ult=GUIA.i===P.length-2;
@@ -2742,6 +2760,11 @@ function tickCrono(){
   }
   pintarCrono();
 }
+// Descansar menos: pasa de una vez a lo que sigue (descanso, cambio de lado o preparación)
+function saltarCrono(){
+  if(!CRONO.on||CRONO.fase==='trabajo')return;
+  CRONO.pausa=false;CRONO.fin=Date.now();tickCrono();
+}
 function pausarCrono(){
   if(!CRONO.on)return;
   if(CRONO.pausa){CRONO.fin=Date.now()+CRONO.quedaba*1000;CRONO.pausa=false;}
@@ -2767,6 +2790,7 @@ function pintarCrono(){
     +'<p style="font-family:Cinzel,serif;font-size:14.5px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;margin-bottom:18px">'+cual+'</p>'
     +'<p style="font-family:Cinzel,serif;font-size:28px;font-weight:700;letter-spacing:.06em;margin-bottom:4px;color:#fff">'+(CRONO.pausa?'En pausa':F.t)+'</p>'
     +'<p style="font-family:\'Bebas Neue\',sans-serif;font-size:150px;line-height:1;margin-bottom:30px;color:#fff;text-shadow:0 4px 24px rgba(0,0,0,.45)">'+rest+'</p>'
+    +(CRONO.fase==='trabajo'?'':'<button onclick="saltarCrono()" style="width:100%;max-width:340px;padding:16px;margin-bottom:10px;border-radius:12px;border:none;background:#C7372C;color:#fff;font-family:Cinzel,serif;font-weight:700;font-size:15.5px;letter-spacing:.1em">'+(CRONO.fase==='descanso'?'SALTAR DESCANSO':'EMPEZAR YA')+' ⏭</button>')
     +'<div style="display:flex;gap:10px;width:100%;max-width:340px">'
     +'<button onclick="pausarCrono()" style="flex:1;padding:15px;border-radius:12px;border:1.5px solid #E0C97F;background:rgba(0,0,0,.25);color:#E0C97F;font-family:Cinzel,serif;font-weight:700;font-size:14.5px;letter-spacing:.12em">'+(CRONO.pausa?'▶ SEGUIR':'⏸ PAUSAR')+'</button>'
     +'<button onclick="terminarCrono()" style="flex:1;padding:15px;border-radius:12px;border:none;background:#F2E9DC;color:#0E0B0A;font-family:Cinzel,serif;font-weight:700;font-size:14.5px;letter-spacing:.12em">TERMINAR</button>'
@@ -2789,6 +2813,14 @@ async function doLogout(){await sb.auth.signOut();set({view:'login',user:null,pr
 
 
 
+// Al terminar: una sola pregunta que también cierra la sesión (scheduled_sessions.sensacion: 1, 2 o 3)
+const SENTIR=[[1,'Sobrada','Podía hacer más'],[2,'Justa','Me costó y lo logré'],[3,'Al límite','Terminé sin fuerzas']];
+function rSentir(donde){
+  return '<div style="margin-top:14px;text-align:left"><p style="font-size:17px;font-weight:700;color:var(--cream);text-align:center;margin-bottom:4px">¿Cómo te sentiste en el entreno de hoy?</p>'
+    +'<p style="font-size:14.5px;color:var(--gold-soft);text-align:center;margin-bottom:12px">Toca una y tu sesión queda completada.</p>'
+    +SENTIR.map(function(o){return '<button onclick="sentir('+o[0]+',\''+donde+'\')" style="display:block;width:100%;min-height:58px;margin-bottom:9px;padding:10px 14px;border-radius:12px;border:1.5px solid #E0C97F;background:rgba(184,150,62,.12);color:#E0C97F;font-size:16px;font-weight:700;text-align:center">'+o[1]+'<span style="display:block;font-size:14.5px;font-weight:400;color:var(--cream);margin-top:2px">'+o[2]+'</span></button>';}).join('')+'</div>';
+}
+function sentir(v,donde){S.sensacion=v;if(donde==='lista')initBatchEsfuerzo();else markSessionDone();}
 async function initBatchEsfuerzo(){
   const sess=S.PROG&&S.PROG[S.sessW]&&S.PROG[S.sessW][S.sessI];
   if(!sess){markSessionDone();return;}
@@ -2807,12 +2839,11 @@ async function initBatchEsfuerzo(){
 
 async function markSessionDone(){
   if(!S.todaySchedule||!S.user)return;
-  const {data}=await sb.from('scheduled_sessions')
-    .update({status:'completed'})
-    .eq('id',S.todaySchedule.id)
-    .select().single();
+  const cerrar=function(u){return sb.from('scheduled_sessions').update(u).eq('id',S.todaySchedule.id).select().single();};
+  let {data,error}=await cerrar(Object.assign({status:'completed'},S.sensacion?{sensacion:S.sensacion}:{}));
+  if(error&&S.sensacion){console.error('sensacion:',error.message);data=(await cerrar({status:'completed'})).data;}
   if(data){
-    S.todaySchedule={...S.todaySchedule,status:'completed'};
+    S.todaySchedule={...S.todaySchedule,status:'completed',sensacion:S.sensacion||null};S.sensacion=null;
     render();
   }
 }
