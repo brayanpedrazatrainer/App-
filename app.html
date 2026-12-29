@@ -78,7 +78,7 @@ const sb=createClient(
   'https://brqojlcdtzmqfurztbnm.supabase.co',
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJycW9qbGNkdHptcWZ1cnp0Ym5tIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0ODU0MzgsImV4cCI6MjA5NzA2MTQzOH0.488ohWs2e33EWQ_J_OFfH7GIypItGKBN7GoR6_ymS_4'
 );
-const APP_VERSION='2026.12.28a';
+const APP_VERSION='2026.12.28b';
 // Paleta de El Reino: tinta, paneles marrón oscuro, crema, dorado y rojo de marca
 const C={pr:'#C7372C',dk:'#710D0B',bk:'#0E0B0A',g2:'#A08D82',g3:'rgba(184,150,62,.28)',bg:'#0E0B0A',wh:'#221818',td:'#F2E9DC',tm:'#D8C9B6',tl:'#A08D82',gold:'#B8963E',gs:'#E0C97F'};
 const PHASES=[
@@ -991,7 +991,7 @@ function rVid(){
     <p style="font-weight:900;font-size:17px;color:${C.td};margin-bottom:3px">${esc(ex.n)}</p>
     <p style="font-size:14px;color:${C.tl};margin-bottom:${ex.desc?4:14}px">${esc(ex.m)}</p>
     ${ex.desc?`<p style="font-size:14.5px;font-weight:600;color:${C.tm};margin-bottom:14px">${esc(ex.desc)}</p>`:''}
-    ${id?`<div style="border-radius:11px;overflow:hidden;margin-bottom:14px;aspect-ratio:16/9"><iframe width="100%" height="100%" src="https://www.youtube.com/embed/${id}?rel=0&playsinline=1" frameBorder="0" allowFullscreen></iframe></div>`
+    ${id?`<div class="g-vmarco" style="width:min(100%,320px);margin-bottom:14px"><iframe src="https://www.youtube.com/embed/${id}?rel=0&playsinline=1" allowfullscreen></iframe></div>`
     :`<div style="background:${C.bk};border-radius:13px;padding:34px 16px;text-align:center;margin-bottom:14px;border:1px solid #2a2523"><p style="font-size:36px;margin-bottom:10px">🎬</p><p style="font-weight:800;color:#fff;margin-bottom:5px">Video próximamente</p><p style="font-size:14px;color:${C.g2}">Tu entrenador agregará el video de demostración.</p></div>`}
     ${otrasFormas(ex,sess).length?`<div style="margin-bottom:14px"><p style="font-size:14.5px;color:${C.tm};line-height:1.5;margin-bottom:8px">${OTRAS_TXT}</p>${otrasFormas(ex,sess).map(function(o){return `<details class="g-video" style="margin-top:8px"><summary class="g-vbtn" style="cursor:pointer;list-style:none">▶ ${esc(o.n)}<small class="g-dosis">${o.donde}${o.desc?'. '+esc(o.desc):''}</small></summary><div class="g-vmarco" style="margin-top:8px"><iframe loading="lazy" src="https://www.youtube-nocookie.com/embed/${ytId(o.v)}?rel=0&playsinline=1" allowfullscreen></iframe></div></details>`;}).join('')}</div>`:''}
     <div style="background:rgba(199,55,44,.16);border-radius:11px;padding:13px;border:1px solid rgba(199,55,44,.35);${ex.bloque===3||!ex.bloque?'':'display:none'}">
