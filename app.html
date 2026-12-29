@@ -59,6 +59,15 @@ input[type=range]{accent-color:var(--gold);width:100%;display:block;background:n
 .g-dosis b{font-weight:600;color:var(--gold-soft)}
 .g-vmarco{position:relative;width:min(100%,280px);aspect-ratio:9/16;margin:2px auto 4px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#000}
 .g-vmarco iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.voz{width:min(100%,320px);margin:8px auto 14px;position:sticky;bottom:10px;z-index:5;scroll-margin-bottom:14px} /* antes de sonar, el botón queda a la vista aunque el video sea más alto que la pantalla */
+.voz.abierta{position:static}
+.voz-play{width:100%;min-height:50px;padding:10px 12px;border:none;border-radius:11px;background:#C7372C;color:#fff;font-size:15.5px;font-weight:700}
+.voz-mas[hidden]{display:none}
+.voz-mas input{width:100%;height:32px;margin-top:6px;accent-color:#E0C97F}
+.voz-fila{display:flex;align-items:center;gap:8px}
+.voz-fila button{flex:1;min-height:46px;background:none;border:1px solid rgba(184,150,62,.5);border-radius:11px;color:#E0C97F;font-size:15px}
+.voz-fila span{flex:none;min-width:88px;text-align:center;font-size:15px;color:var(--cream)}
+.voz-nota{font-size:14px;line-height:1.4;margin-top:6px;text-align:center;color:var(--cream)}
 .g-sets{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 .g-sets button{width:46px;height:46px;border-radius:10px;font-weight:700;font-size:14.5px}
 .g-timer{margin-top:18px;padding-top:16px;border-top:1px solid rgba(184,150,62,.25);text-align:center}
@@ -78,7 +87,7 @@ const sb=createClient(
   'https://brqojlcdtzmqfurztbnm.supabase.co',
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJycW9qbGNkdHptcWZ1cnp0Ym5tIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0ODU0MzgsImV4cCI6MjA5NzA2MTQzOH0.488ohWs2e33EWQ_J_OFfH7GIypItGKBN7GoR6_ymS_4'
 );
-const APP_VERSION='2026.12.28b';
+const APP_VERSION='2026.12.29a';
 // Paleta de El Reino: tinta, paneles marrón oscuro, crema, dorado y rojo de marca
 const C={pr:'#C7372C',dk:'#710D0B',bk:'#0E0B0A',g2:'#A08D82',g3:'rgba(184,150,62,.28)',bg:'#0E0B0A',wh:'#221818',td:'#F2E9DC',tm:'#D8C9B6',tl:'#A08D82',gold:'#B8963E',gs:'#E0C97F'};
 const PHASES=[
@@ -184,6 +193,7 @@ function render(){
   // Las pestañas se pegan justo debajo del encabezado (su alto cambia con las fuentes)
   const hdr=document.getElementById('hdr'),tb=document.getElementById('tabsbar');
   if(S.view==='guia')guiaPintarReloj();
+  vozRevisar();
   if(S.view==='comida')previewComida();
   if(hdr&&tb){tb.style.top=hdr.offsetHeight+'px';if(document.fonts)document.fonts.ready.then(function(){tb.style.top=hdr.offsetHeight+'px'})}
   if(S.view==='main'&&S.tab==='ciclo'){
@@ -982,6 +992,70 @@ function rEsfuerzo(ex,sess){
 }
 function efCambiar(btn){S.esfuerzoHecho=Object.assign({},S.esfuerzoHecho);delete S.esfuerzoHecho[btn.dataset.eid];render();}
 
+// ── EXPLICACIÓN EN AUDIO (2026-12-29) ────────────────────────
+// La voz de Brayan explica el ejercicio mientras ella lo hace, y el video se repite sin sonido.
+// Para agregar uno: el MP3 va en voz/ y aquí su línea, con el código del video de YouTube.
+const VOCES={
+  'NFtolzVDlDw':'tobillo-semi-rodilla','EOfF_x1i68Y':'talon-pierna-atras','EAtHqyhe44A':'figura-4','-XUiffVYMZA':'giro-columna',
+  'V6zBS_ENSa4':'respiracion','fCyo94-Y2Vs':'sentadilla-ayuda-subir','8mD9DHn2eik':'baja-dos-sube-una'
+};
+const VOZ={a:null,id:null,estado:''}; // estado: '' | carga | suena | pausa | fin | error
+function vozActiva(){return VOZ.estado==='suena'||VOZ.estado==='carga';}
+function vozSrc(id){return 'https://www.youtube-nocookie.com/embed/'+id+'?autoplay=1&mute=1&loop=1&playlist='+id+'&playsinline=1&rel=0';}
+function vozHTML(id){
+  if(!VOCES[id])return '';
+  return '<div class="voz'+(VOZ.id===id&&VOZ.estado?' abierta':'')+'" data-voz="'+id+'"><button class="voz-play" onclick="vozTocar(this)">'+vozTexto(id)+'</button>'
+    +'<div class="voz-mas"'+(VOZ.id===id&&VOZ.estado?'':' hidden')+'><input type="range" min="0" max="1000" value="0" aria-label="Mover el audio" oninput="vozBarra(this)">'
+    +'<div class="voz-fila"><button onclick="vozSaltar(-5)" aria-label="Atrasar 5 segundos">⏪ 5 s</button><span></span><button onclick="vozSaltar(5)" aria-label="Adelantar 5 segundos">5 s ⏩</button></div>'
+    +(navigator.audioSession&&conMusica()?'<p class="voz-nota">Si no me oyes, quita el modo silencio de tu celular.</p>':'')+'</div></div>';
+}
+function vozTexto(id){
+  const e=VOZ.id===id?VOZ.estado:'';
+  return e==='carga'?'Cargando…':e==='suena'?'⏸ Pausar':e==='pausa'?'▶ Seguir':e==='fin'?'🔊 Explícame otra vez':e==='error'?'No cargó. Revisa tu internet y toca otra vez':'🔊 Explícame mientras lo hago';
+}
+function vozPintar(){
+  document.querySelectorAll('.voz').forEach(function(d){
+    const id=d.dataset.voz,mia=VOZ.id===id&&!!VOZ.estado,b=d.querySelector('.voz-play'),tx=vozTexto(id);
+    if(b.textContent!==tx)b.textContent=tx;
+    d.querySelector('.voz-mas').hidden=!mia;d.classList.toggle('abierta',mia);
+    if(!mia||!VOZ.a)return;
+    const t=VOZ.a.currentTime||0,n=isFinite(VOZ.a.duration)?VOZ.a.duration:0,m=function(s){return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');};
+    d.querySelector('input').value=n?Math.round(1000*t/n):0;
+    d.querySelector('span').textContent=m(t)+(n?' / '+m(n):'');
+  });
+}
+function vozEstado(e){VOZ.estado=e;vozPintar();if(!vozActiva())audioSoltar();}
+function vozTocar(btn){
+  const caja=btn.closest('.voz'),id=caja.dataset.voz;
+  if(!VOZ.a){
+    const a=VOZ.a=new Audio();a.preload='none';
+    a.addEventListener('playing',function(){vozEstado('suena');});
+    a.addEventListener('waiting',function(){if(VOZ.estado==='suena')vozEstado('carga');});
+    a.addEventListener('pause',function(){if(!a.ended&&VOZ.estado&&VOZ.estado!=='error')vozEstado('pausa');});
+    a.addEventListener('ended',function(){vozEstado('fin');});
+    a.addEventListener('error',function(){if(VOZ.id)vozEstado('error');});
+    a.addEventListener('timeupdate',vozPintar);a.addEventListener('loadedmetadata',vozPintar);
+  }
+  if(VOZ.id===id&&vozActiva()){VOZ.a.pause();if(VOZ.estado==='carga')vozEstado('pausa');return;}
+  if(VOZ.id!==id||VOZ.estado==='error'){VOZ.estado='';VOZ.a.pause();VOZ.id=id;VOZ.a.src='voz/'+VOCES[id]+'.mp3';}
+  if(VOZ.estado==='fin')VOZ.a.currentTime=0;
+  try{if(navigator.audioSession)navigator.audioSession.type=conMusica()?'transient':'playback';}catch(e){}
+  vozEstado('carga');
+  const p=VOZ.a.play();if(p)p.catch(function(e){if(VOZ.id===id&&e&&e.name!=='AbortError')vozEstado(e.name==='NotAllowedError'?'pausa':'error');});
+  // El video de encima se repite sin sonido, para que no se crucen las dos voces
+  const f=caja.previousElementSibling&&caja.previousElementSibling.querySelector('iframe');
+  if(f&&f.getAttribute('src')!==vozSrc(id)){f.setAttribute('allow','autoplay; encrypted-media; picture-in-picture');f.src=vozSrc(id);}
+  caja.scrollIntoView({block:'end',behavior:'smooth'});
+}
+function vozSaltar(s){const a=VOZ.a;if(!a||!isFinite(a.duration))return;a.currentTime=Math.max(0,Math.min(a.duration-0.1,a.currentTime+s));if(VOZ.estado==='fin')vozEstado('pausa');vozPintar();}
+function vozBarra(i){const a=VOZ.a;if(!a||!isFinite(a.duration))return;a.currentTime=Math.min(a.duration-0.1,i.value/1000*a.duration);if(VOZ.estado==='fin')vozEstado('pausa');vozPintar();}
+// Después de repintar: si ese ejercicio ya no está en pantalla, la voz se calla
+function vozRevisar(){
+  if(!VOZ.id)return;
+  if(document.querySelector('.voz[data-voz="'+VOZ.id+'"]')){vozPintar();return;}
+  const a=VOZ.a;VOZ.id=null;VOZ.estado='';if(a)a.pause();audioSoltar();
+}
+
 function rVid(){
   const weeks=S.PROG;if(!weeks)return '';
   const sess=weeks[S.vidW]&&weeks[S.vidW][S.vidS];if(!sess)return '';
@@ -991,7 +1065,7 @@ function rVid(){
     <p style="font-weight:900;font-size:17px;color:${C.td};margin-bottom:3px">${esc(ex.n)}</p>
     <p style="font-size:14px;color:${C.tl};margin-bottom:${ex.desc?4:14}px">${esc(ex.m)}</p>
     ${ex.desc?`<p style="font-size:14.5px;font-weight:600;color:${C.tm};margin-bottom:14px">${esc(ex.desc)}</p>`:''}
-    ${id?`<div class="g-vmarco" style="width:min(100%,320px);margin-bottom:14px"><iframe src="https://www.youtube.com/embed/${id}?rel=0&playsinline=1" allowfullscreen></iframe></div>`
+    ${id?`<div class="g-vmarco" style="width:min(100%,320px);margin-bottom:14px"><iframe src="${VOZ.id===id&&vozActiva()?vozSrc(id):`https://www.youtube.com/embed/${id}?rel=0&playsinline=1`}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>${vozHTML(id)}`
     :`<div style="background:${C.bk};border-radius:13px;padding:34px 16px;text-align:center;margin-bottom:14px;border:1px solid #2a2523"><p style="font-size:36px;margin-bottom:10px">🎬</p><p style="font-weight:800;color:#fff;margin-bottom:5px">Video próximamente</p><p style="font-size:14px;color:${C.g2}">Tu entrenador agregará el video de demostración.</p></div>`}
     ${otrasFormas(ex,sess).length?`<div style="margin-bottom:14px"><p style="font-size:14.5px;color:${C.tm};line-height:1.5;margin-bottom:8px">${OTRAS_TXT}</p>${otrasFormas(ex,sess).map(function(o){return `<details class="g-video" style="margin-top:8px"><summary class="g-vbtn" style="cursor:pointer;list-style:none">▶ ${esc(o.n)}<small class="g-dosis">${o.donde}${o.desc?'. '+esc(o.desc):''}</small></summary><div class="g-vmarco" style="margin-top:8px"><iframe loading="lazy" src="https://www.youtube-nocookie.com/embed/${ytId(o.v)}?rel=0&playsinline=1" allowfullscreen></iframe></div></details>`;}).join('')}</div>`:''}
     <div style="background:rgba(199,55,44,.16);border-radius:11px;padding:13px;border:1px solid rgba(199,55,44,.35);${ex.bloque===3||!ex.bloque?'':'display:none'}">
@@ -1128,7 +1202,7 @@ function rGuia(){
     if(!ytId(ex.v))return '<p class="g-vsin">'+esc(ex.n)+(dosis?'<small class="g-dosis">'+dosis+'</small>':'')+'</p>';
     const ab=GUIA.vid===String(k);
     return '<button class="g-vbtn" data-k="'+k+'" aria-pressed="'+ab+'" onclick="guiaVideo(this)">'+txt+(dosis?'<small class="g-dosis">'+dosis+'</small>':'')+'</button>'
-      +(ab?'<div class="g-vmarco"><iframe src="https://www.youtube-nocookie.com/embed/'+ytId(ex.v)+'?rel=0&playsinline=1&autoplay=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>':'');
+      +(ab?'<div class="g-vmarco"><iframe src="'+(VOZ.id===ytId(ex.v)&&vozActiva()?vozSrc(ytId(ex.v)):'https://www.youtube-nocookie.com/embed/'+ytId(ex.v)+'?rel=0&playsinline=1&autoplay=1')+'" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>'+vozHTML(ytId(ex.v)):'');
   };
   let h='<div class="g-barra"><div class="g-relleno" style="width:'+Math.round((GUIA.i+1)/P.length*100)+'%"></div></div>';
   h+='<p class="g-paso">Paso '+(GUIA.i+1)+' de '+P.length+'</p>';
@@ -2604,7 +2678,7 @@ function audioListo(){
   return Promise.resolve();
 }
 // Al parar los relojes se suelta el audio del celular (después de los últimos pitidos)
-function audioSoltar(){setTimeout(function(){if(CRONO.on||GUIA.corre)return;try{if(navigator.audioSession)navigator.audioSession.type='auto';}catch(e){}},2500);}
+function audioSoltar(){setTimeout(function(){if(CRONO.on||GUIA.corre||vozActiva())return;try{if(navigator.audioSession)navigator.audioSession.type='auto';}catch(e){}},2500);}
 function pitido(frec,dur){
   const c=CRONO.ctx;if(!c||c.state!=='running')return;
   const d=Math.max(dur,0.15),o=c.createOscillator(),g=c.createGain(),t0=c.currentTime+0.01;
