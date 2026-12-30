@@ -14,6 +14,7 @@ input,textarea,select{font-family:inherit}
 </head>
 <body>
 <div id="app"></div>
+<script src="escalera.js?v=2"></script>
 <script>
 const {createClient}=supabase;
 const SB_URL='https://brqojlcdtzmqfurztbnm.supabase.co';
@@ -800,9 +801,10 @@ async function entAbrir(cid,fecha,vista){
     E.regs=await entQ(sb.from('entreno_registros').select('*').eq('client_id',cid).order('fecha',{ascending:false}).order('id').limit(1000));
     E.asis=new Set(E.regs.filter(r=>r.clave==='asistencia').map(r=>r.fecha));E.regs=E.regs.filter(r=>r.clave!=='asistencia');
     E.comps=await entPag(()=>sb.from('exercise_completions').select('exercise_id,set_number,completed_on').eq('client_id',cid).gte('completed_on',fechaMas(desde,-7)).lte('completed_on',hasta).order('id'));
-    E.carga=await entQ(sb.from('carga_log').select('exercise_id,fecha,fase,kg,esfuerzo').eq('client_id',cid).order('fecha',{ascending:false}).limit(300));
+    E.carga=await entQ(sb.from('carga_log').select('exercise_id,escenario,fecha,fase,kg,esfuerzo,escalon,nivel').eq('client_id',cid).order('fecha',{ascending:false}).limit(800));
+    E.limites={};(await entQ(sb.from('carga_limites').select('clave,alterno,desde').eq('client_id',cid))).forEach(l=>{E.limites[l.clave]=l;});
     const faltan=Array.from(new Set(E.comps.concat(E.carga).map(x=>x.exercise_id).filter(x=>x&&!E.ex[x])));
-    for(let i=0;i<faltan.length;i+=80)(await entQ(sb.from('exercises').select('*').in('id',faltan.slice(i,i+80)))).forEach(x=>{E.ex[x.id]=x;});
+    for(let i=0;i<faltan.length;i+=80)(await entQ(sb.from('exercises').select('*,sessions(session_type)').in('id',faltan.slice(i,i+80)))).forEach(x=>{E.ex[x.id]=x;});
     E.dias={};(await entQ(sb.from('entreno_sesiones').select('*').eq('client_id',cid).order('fecha',{ascending:false}).limit(200))).forEach(d=>{E.dias[d.fecha]=d;});
     E.checks={};(await entQ(sb.from('checkins').select('fecha,semaforo,energia,animo,molestias,sueno').eq('client_id',cid).gte('fecha',desde))).forEach(k=>{E.checks[k.fecha]=k;});
     E.cargando=false;
@@ -823,17 +825,25 @@ function entSinCarga(f){ // primera sesión de clienta nueva: sin carga externa
   if(!row||entTipo((E.ses[row.session_id]||{}).session_type)==='R'||String(E.cl.created_at||'').slice(0,10)<'2026-11-04')return false;
   return !E.sched.some(x=>x.status==='completed'&&x.scheduled_date<f&&entTipo((E.ses[x.session_id]||{}).session_type)!=='R')&&!E.regs.some(r=>r.fecha<f&&r.bloque===3);
 }
-// Copia de diaFuerte/sesionFuerte de app.html: check-in perfecto sube un escalón ese día
-const DIA_FUERTE=false; // igual que en app.html
-function entFuerte(f,recup,sin){
-  if(!DIA_FUERTE)return false;
-  const E=S.ent,k=E.checks[f],row=entFila(f);
-  return !!k&&!recup&&!sin&&entSem(f)==='verde'&&k.semaforo==='verde'&&k.energia===3&&k.animo===3&&k.sueno===3&&k.molestias===1
-    &&['luna_nueva','menguante_b','semana_4'].indexOf(entFase(f))<0&&!/^(vuelta|freno|peri_freno|sin_entreno)/.test((row&&row.ajuste)||'');
+// Escalera de progresión, igual que subirEscalera en app.html (las reglas están en escalera.js)
+function entEstado(f){
+  const E=S.ent,V={};Object.keys(E.vars||{}).forEach(k=>{const v=E.vars[k];V[k]={n:v.nombre,v:v.video_url,d:v.descripcion};});
+  const filas=E.carga.filter(r=>r.fecha<f&&E.ex[r.exercise_id]).map(r=>{const x=E.ex[r.exercise_id],e=r.escenario||'C',va=x.familia&&(V[x.familia+'_'+e]||(e==='C'&&V[x.familia+'_B']));
+    return{clave:ESCALERA.clave(x.familia,x.name),fam:x.familia,esc:e,fase:r.fase,fecha:r.fecha,kg:r.kg,esfuerzo:r.esfuerzo,escalon:r.escalon,nivel:r.nivel,liviana:ESCALERA.liviana(r.fase,((x.sessions||E.ses[x.session_id]||{}).session_type)),tipo:ESCALERA.tipoCarga(va?va.n+' '+(va.d||''):x.name,x.reps_range)};});
+  return{V:V,est:ESCALERA.estados(filas,E.limites||{},E.cl.nivel||2)};
+}
+function entEscalera(f,L,nivel,sem,aj){
+  const E=S.ent,b3=L.filter(x=>x.bloque===3),st=entEstado(f),liv=ESCALERA.liviana(entFase(f),(E.ses[entFila(f).session_id]||{}).session_type),cuenta=sem==='verde'&&!liv,k=E.checks[f],d28=fechaMas(f,-28);
+  const perf=!!k&&k.semaforo==='verde'&&k.energia===3&&k.animo===3&&k.sueno===3&&k.molestias===1&&E.sched.filter(x=>x.status==='completed'&&x.scheduled_date<f&&x.scheduled_date>=d28).length>=8;
+  const R=ESCALERA.sesion(b3.map(x=>({clave:ESCALERA.clave(x.fam,x.n),fam:x.fam,esc:entEsc(f),nombre:x.n,desc:x.desc,tipo:ESCALERA.tipoCarga(x.n+' '+(x.desc||''),x.reps),reps:x.reps})),
+    {liviana:liv,cuenta:cuenta,sube:cuenta&&!/^(vuelta|freno|peri_freno|sin_entreno)/.test(aj||''),perfecto:perf,nivel:nivel,V:st.V,limites:E.limites||{},est:st.est});
+  b3.forEach((x,i)=>{const o=R[i];x.es=o;x.series+=o.serie;if(o.reps)x.reps=o.reps;if(o.kg)x.kg=o.kg;
+    if(o.variante){x.n=o.variante.n;x.v=o.variante.v||x.v;x.desc=o.variante.d||null;}
+    if(o.control)x.cue=o.control+(x.cue?' '+x.cue:'');});
 }
 function entLista(f){
   const E=S.ent,row=entFila(f),ses=row&&E.ses[row.session_id];
-  const recup=ses&&/recuper/i.test(ses.session_type||''),nivel=E.cl.nivel||2,sem=entSem(f),esc0=entEsc(f),sin=entSinCarga(f),sub=E.cl.sub_perfil||'',fuerte=entFuerte(f,recup,sin);
+  const recup=ses&&/recuper/i.test(ses.session_type||''),nivel=E.cl.nivel||2,sem=entSem(f),esc0=entEsc(f),sin=entSinCarga(f),sub=E.cl.sub_perfil||'';
   let L=(ses?E.exs[ses.id]||[]:[]).map(function(x){
     let n=x.name,v=x.video_url,d=null,kg=x.carga_kg,reps=x.reps_range;
     const f0=x.familia,V=E.vars;let va=null;
@@ -842,16 +852,17 @@ function entLista(f){
     const base=n.replace(/\s*\([^)]*\)\s*$/,''),nota=(n.match(/\(([^)]*)\)\s*$/)||[])[1];
     if(va){d=va.descripcion;if(va.nombre!==base){n=va.nombre;v=va.video_url||v;kg=null;}else n=base;}else n=base;
     let s=x.sets_count||1;
-    if(x.bloque===4)s=Math.max(1,s+(nivel===3?1:nivel===1?-1:0)+(fuerte?1:0));
+    if(x.bloque===4)s=Math.max(1,s+(nivel===3?1:nivel===1?-1:0));
     else if([1,2,5].indexOf(x.bloque)<0){
-      if(!recup){s=Math.max(s,3)+(nivel-1);if(x.bloque===3)reps=repsNivelA(reps,Math.min(3,nivel+(fuerte?1:0)));}
+      if(!recup){s=Math.max(s,3)+(nivel-1);if(x.bloque===3)reps=repsNivelA(reps,nivel);}
       if(sem==='amarillo'&&row.ajuste!=='amarillo')s--;
       if(row.ajuste==='vuelta_larga')s--;
       s=Math.max(1,s);
     }
     if(sin&&x.bloque===3&&!/banda/i.test(n)){kg=null;const p=String(reps||'').split('·');if(p[1]&&!/desc/i.test(p[1]))p[1]=' Peso corporal ';reps=p.join('·');}
-    return{clave:x.id,eid:x.id,n:n,nota:nota,v:v,desc:d,reps:reps,series:s,bloque:x.bloque||3,patron:patronDe(x),cue:x.cue,tempo:x.tempo,kg:kg};
+    return{clave:x.id,eid:x.id,fam:x.familia||null,n:n,nota:nota,v:v,desc:d,reps:reps,series:s,bloque:x.bloque||3,patron:patronDe(x),cue:x.cue,tempo:x.tempo,kg:kg};
   });
+  if(!recup&&!sin&&row)entEscalera(f,L,nivel,sem,row.ajuste);
   if(sem==='rojo')L=L.filter(x=>[1,2,5].indexOf(x.bloque)>=0);
   // Lo agregado en la sesión, y lo registrado que ya no está en la lista (si se cambió la sesión)
   const vistos={};L.forEach(x=>{vistos[x.clave]=1;});
@@ -883,6 +894,7 @@ function entValores(f,x,i){
   if(r)return{kg:r.kg,reps:r.reps,seg:r.segundos};
   let kg=null;
   for(let j=i-1;j>=0&&kg===null;j--){const q=entReg(f,x.clave,j),dj=E.draft[f+'|'+x.clave+'|'+j];kg=q?q.kg:dj&&dj.kg!==undefined?entNum(dj.kg):null;}
+  if(kg===null&&x.es&&x.es.kg)kg=x.es.kg;
   if(kg===null&&!entSinCarga(f)){const a=entAntes(f,x);if(a.misma){const ks=a.ult.s.map(s=>+s.kg||0),mx=Math.max.apply(null,ks);if(mx)kg=entSubir(mx,a.ult.ef);}else if(x.kg)kg=+x.kg;}
   return{kg:d.kg!==undefined?d.kg:kg,reps:d.reps!==undefined?d.reps:D.reps,seg:d.seg!==undefined?d.seg:(D.seg||'')};
 }
@@ -1108,7 +1120,7 @@ function rEntEj(x){
   const det=[D.desc?'Descansa '+D.desc+' s':'',x.tempo?'Tempo '+x.tempo:''].concat(D.extras).filter(Boolean).join(' · ');
   return`<div style="${ENT_BOX};border-left:5px solid ${ok?'#15803d':'transparent'}">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="min-width:0"><p style="font-size:16px;font-weight:800;line-height:1.3">${esc(x.n)}</p>
-      <p style="font-size:13px;color:#5f5e5a;margin-top:2px">${x.patron?`<b style="color:${C.pr}">${x.patron}</b> · `:''}${x.series} ${x.bloque===4?'rondas':'series'} de ${esc(D.txt)}</p>${det?`<p style="font-size:13px;color:#5f5e5a">${esc(det)}</p>`:''}${x.cue||x.nota?`<p style="font-size:13px;color:#5f5e5a">${esc([x.nota,x.cue].filter(Boolean).join(' · '))}</p>`:''}</div>${entVideo(x)}</div>
+      <p style="font-size:13px;color:#5f5e5a;margin-top:2px">${x.patron?`<b style="color:${C.pr}">${x.patron}</b> · `:''}${x.series} ${x.bloque===4?'rondas':'series'} de ${esc(D.txt)}</p>${det?`<p style="font-size:13px;color:#5f5e5a">${esc(det)}</p>`:''}${x.es&&x.es.escalon>0?`<p style="font-size:13px;color:#8a6a1f;font-weight:700">${x.es.tope?'Llegó al tope':'Escalón '+x.es.e+' de 6: '+x.es.nombre.toLowerCase()}</p>`:''}${x.cue||x.nota?`<p style="font-size:13px;color:#5f5e5a">${esc([x.nota,x.cue].filter(Boolean).join(' · '))}</p>`:''}</div>${entVideo(x)}</div>
     ${a.ult?`<p style="font-size:13.5px;background:#f6f5f2;border-radius:10px;padding:8px 10px;margin-top:8px">${a.misma?'En esta misma fase':'La última vez'} (${entFecha(a.ult.fecha,{day:'numeric',month:'short'})}${!a.misma&&FASE_INFO[a.ult.fase]?', '+FASE_INFO[a.ult.fase].label:''}): <b>${entResumen(a.ult.s)}</b>${a.ult.ef?` · <b style="color:${ESF_COL[a.ult.ef]}">${ESF_TXT[a.ult.ef]}</b>`:''}${a.misma&&a.ult.ef===1&&a.ult.s.some(s=>+s.kg)?'. Hoy sube un escalón.':''}</p>`:''}
     ${filas}
     ${algo&&x.bloque===3?`<p style="font-size:13px;color:#5f5e5a;margin:12px 0 5px">¿Cómo la sintió?</p><div style="display:flex;gap:6px">${[1,2,3].map(e=>`<button data-k="${esc(x.clave)}" data-e="${e}" onclick="entEsfuerzo(this)" aria-pressed="${ef===e}" style="flex:1;min-height:42px;border-radius:10px;font-size:13.5px;font-weight:700;border:2px solid ${ef===e?ESF_COL[e]:C.g3};background:${ef===e?ESF_COL[e]:'#fff'};color:${ef===e?'#fff':'#191211'}">${ESF_TXT[e]}</button>`).join('')}</div>`:''}
@@ -1611,7 +1623,7 @@ async function loadData(){
 async function loadRetoAdmin(){
   try{
     const hoy=hoyLocal(),d14=fechaMas(hoy,-14),d28=fechaMas(hoy,-28);
-    const c=await sb.from('carga_log').select('client_id,exercise_id,fecha,kg,esfuerzo').gte('fecha',d28).order('fecha').limit(1000);
+    const c=await sb.from('carga_log').select('client_id,exercise_id,fecha,kg,esfuerzo,escalon,exercises(name,familia)').gte('fecha',d28).order('fecha').limit(1000);
     const s=await sb.from('scheduled_sessions').select('client_id,scheduled_date,sensacion').eq('status','completed').gte('scheduled_date',d14).lte('scheduled_date',hoy).limit(1000);
     if(c.error||s.error)throw (c.error||s.error);
     set({retoAdmin:retoAvisos(c.data||[],s.data||[],d14)});
@@ -1622,7 +1634,7 @@ function retoAvisos(carga,hechas,d14){
   (S.clients||[]).filter(c=>!c.is_admin&&c.plan&&c.estado!=='pausada').forEach(c=>{
     const R=carga.filter(r=>r.client_id===c.id),R14=R.filter(r=>r.fecha>=d14),n=hechas.filter(h=>h.client_id===c.id).length;
     const sob=R14.filter(r=>r.esfuerzo===1).length,av=[];
-    if(sob>=2)av.push([3,'Marcó Sobrada '+sob+' veces en 14 días. Súbele el peso o la versión.']);
+    if(sob>=2)av.push([3,'Marcó Sobrada '+sob+' veces en 14 días. La app ya le sube el peso, mira si también está lista para otro nivel.']);
     const se=hechas.filter(h=>h.client_id===c.id&&h.sensacion),fa=se.filter(h=>h.sensacion===1).length,li=se.filter(h=>h.sensacion===3).length;
     if(fa>=2)av.push([3,'Terminó '+fa+' entrenos sintiéndose sobrada en 14 días. Piensa en subirla de nivel.']);
     if(li>=2)av.push([3,'Terminó '+li+' entrenos al límite en 14 días. Revisa si necesita bajar un poco.']);
@@ -1633,6 +1645,11 @@ function retoAvisos(carga,hechas,d14){
     const ej={};R.forEach(r=>{if(r.kg&&r.esfuerzo!==3)(ej[r.exercise_id]=ej[r.exercise_id]||[]).push(+r.kg);});
     const quietos=Object.values(ej).filter(k=>k.length>=3&&k.slice(-3).every(x=>x===k[k.length-1])).length;
     if(quietos)av.push([2,'Lleva 3 veces con el mismo peso en '+quietos+(quietos===1?' ejercicio.':' ejercicios.')]);
+    // Escalera: en qué quedó cada movimiento
+    const mv={};R.forEach(r=>{if(r.exercises&&r.escalon!==null&&r.escalon!==undefined&&r.escalon>=0)mv[ESCALERA.clave(r.exercises.familia,r.exercises.name)]={n:ESCALERA.base(r.exercises.name),e:r.escalon};});
+    const M=Object.values(mv),tope=M.filter(m=>m.e%10===ESCALERA.TOPE),alto=M.filter(m=>m.e>=4).length;
+    if(tope.length)av.push([3,'Llegó al tope en '+tope.map(m=>m.n).join(', ')+'. Cámbiale el ejercicio, recomiéndale más peso o graba una versión más difícil.']);
+    if(M.length>=4&&alto>M.length/2&&(c.nivel||2)<3)av.push([3,'Lista para subir de nivel: va en una serie más o más arriba en '+alto+' de '+M.length+' ejercicios.']);
     if(av.length)L.push({id:c.id,n:c.name,av:av.sort((a,b)=>b[0]-a[0]).map(x=>x[1]),p:Math.max.apply(null,av.map(x=>x[0]))});
   });
   return{L:L.sort((a,b)=>b.p-a.p)};

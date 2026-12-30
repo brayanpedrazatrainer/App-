@@ -81,13 +81,14 @@ input[type=range]{accent-color:var(--gold);width:100%;display:block;background:n
 </head>
 <body>
 <div id="app"></div>
+<script src="escalera.js?v=2"></script>
 <script>
 const {createClient}=supabase;
 const sb=createClient(
   'https://brqojlcdtzmqfurztbnm.supabase.co',
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJycW9qbGNkdHptcWZ1cnp0Ym5tIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0ODU0MzgsImV4cCI6MjA5NzA2MTQzOH0.488ohWs2e33EWQ_J_OFfH7GIypItGKBN7GoR6_ymS_4'
 );
-const APP_VERSION='2026.12.29b';
+const APP_VERSION='2026.12.30a';
 // Paleta de El Reino: tinta, paneles marrón oscuro, crema, dorado y rojo de marca
 const C={pr:'#C7372C',dk:'#710D0B',bk:'#0E0B0A',g2:'#A08D82',g3:'rgba(184,150,62,.28)',bg:'#0E0B0A',wh:'#221818',td:'#F2E9DC',tm:'#D8C9B6',tl:'#A08D82',gold:'#B8963E',gs:'#E0C97F'};
 const PHASES=[
@@ -119,7 +120,7 @@ function ytId(url){if(!url)return null;const m=url.match(/(?:youtu\.be\/|youtube
 
 let S={
   view:'login',tab:'hoy',loading:false,error:'',
-  user:null,profile:null,prog:null,PROG:[],week:0,todaySchedule:null,todayExercises:[],upcomingSchedule:[],allSchedule:[],perfilExt:{},checkin:null,checkinDraft:{},motorTarjeta:null,escenario:'C',cargaLog:{},cargaUlt:{},pesoHoy:{},reto:{},esfuerzoHecho:{},grupoData:null,variantes:{},sesionLibre:false,showBatchEsfuerzo:false,batchEsfuerzoExs:[],
+  user:null,profile:null,prog:null,PROG:[],week:0,todaySchedule:null,todayExercises:[],upcomingSchedule:[],allSchedule:[],perfilExt:{},checkin:null,checkinDraft:{},motorTarjeta:null,escenario:'C',est:null,limites:{},pesoHoy:{},reto:{},esfuerzoHecho:{},grupoData:null,variantes:{},sesionLibre:false,showBatchEsfuerzo:false,batchEsfuerzoExs:[],
   sessW:-1,sessI:-1,vidW:-1,vidS:-1,vidE:-1,completions:{},
   cycleLen:28,lastBleeding:null,cycleHistory:[],
   symLog:{},menoLog:{},selSym:[],symNote:'',
@@ -711,8 +712,9 @@ function exListSesion(sess){
   }
   let exList=(sess.ex||[]).map(resolverEx);
   // Nivel en el trabajo principal (no en recuperación activa): cambia repeticiones, peso/banda y descanso
-  const nivel=Math.min(3,((S.perfilExt&&S.perfilExt.nivel)||2)+(sesionFuerte(sess)?1:0));
+  const nivel=(S.perfilExt&&S.perfilExt.nivel)||2;
   if(nivel!==2&&!/recuper/i.test(sess.type||''))exList=exList.map(function(ex){return ex.bloque===3?Object.assign({},ex,{reps:repsNivel(ex.reps,nivel)}):ex;});
+  if(!sinCarga&&!/recuper/i.test(sess.type||''))exList=subirEscalera(exList,nivel,sem,sess);
   // Sin carga externa: quita el peso sugerido y la palabra de carga; los ejercicios con banda conservan su banda
   if(sinCarga)exList=exList.map(function(ex){
     if(ex.bloque!==3||/banda/i.test(ex.n))return ex;
@@ -724,20 +726,32 @@ function exListSesion(sess){
   return exList;
 }
 
-// Check-in perfecto (energía, ánimo y sueño altos, sin molestias): ese día el entreno sube un escalón. En el trabajo principal
-// repeticiones, peso o banda y descanso pasan al nivel siguiente (las series no cambian), sube el peso sugerido y el cardio suma
-// una ronda. No aplica en luna nueva, menguante B ni semana 4, ni al volver de varios días, ni cuando el motor puso freno.
-// No se le explica a la clienta. entFuerte en admin1.html es la copia de esta regla: si una cambia, cambiar la otra.
-const DIA_FUERTE=false; // apagado: falta que Brayan defina la progresion de cada clienta (tambien en admin1.html)
-function diaFuerte(){
-  if(!DIA_FUERTE)return false;
+// Escalera de progresión por ejercicio (las reglas están en escalera.js). Aquí solo se decide si hoy cuenta:
+// en luna nueva, menguante B, semana 4, en una Sesión Suave o un día que no es verde, la sesión va suave y cada ejercicio conserva su escalón.
+// La clienta solo ve su entreno del día, sin explicación.
+function checkinPerfecto(){
   const k=S.checkin;
-  return !!k&&k.semaforo==='verde'&&k.energia===3&&k.animo===3&&k.sueno===3&&k.molestias===1
-    &&['luna_nueva','menguante_b','semana_4'].indexOf(getCurrentFase())<0
-    &&!/^(vuelta|freno|peri_freno|sin_entreno)/.test(S.motivoHoy||(S.todaySchedule&&S.todaySchedule.ajuste)||'');
+  return !!k&&k.semaforo==='verde'&&k.energia===3&&k.animo===3&&k.sueno===3&&k.molestias===1;
 }
-function sesionFuerte(sess){
-  return !!sess&&!!S.todaySchedule&&sess.id===S.todaySchedule.session_id&&!/recuper/i.test(sess.type||'')&&diaFuerte()&&!primeraSinCarga(sess);
+function entrenos28(){
+  const d=sumarDias(today(),-28);
+  return ((S.motor&&S.motor.hist)||[]).filter(function(h){return h.status==='completed'&&h.fecha>=d;}).length;
+}
+function subirEscalera(L,nivel,sem,sess){
+  const liv=ESCALERA.liviana(getCurrentFase(),sess.type),cuenta=sem==='verde'&&!liv,b3=L.filter(function(x){return x.bloque===3;});
+  const aj=S.motivoHoy||(S.todaySchedule&&S.todaySchedule.ajuste)||'';
+  const R=ESCALERA.sesion(b3.map(function(x){return{clave:ESCALERA.clave(x.familia,x.n),fam:x.familia,esc:S.escenario||'C',nombre:x.n,desc:x.desc,tipo:ESCALERA.tipoCarga(x.n+' '+(x.desc||''),x.reps),reps:x.reps};}),
+    {liviana:liv,cuenta:cuenta,sube:cuenta&&!/^(vuelta|freno|peri_freno|sin_entreno)/.test(aj),perfecto:checkinPerfecto()&&entrenos28()>=8,nivel:nivel,V:S.variantes||{},limites:S.limites,est:S.est});
+  S.escHoy=S.escHoy||{};
+  return L.map(function(x){
+    const o=R[b3.indexOf(x)];if(!o)return x;
+    S.escHoy[x.eid]=o.escalon;
+    const y=Object.assign({},x,{es:o});
+    if(o.reps)y.reps=o.reps;
+    if(o.variante){y.familia=o.variante.fam;y.n=o.variante.n;y.v=o.variante.v||x.v;y.desc=o.variante.d||null;y.carga_kg=null;}
+    if(o.control)y.cue=o.control+(x.cue?' '+x.cue:'');
+    return y;
+  });
 }
 // Series de un ejercicio según bloque, semáforo y nivel. La usan la lista de la sesión y el modo guiado.
 function seriesEx(ex,sess){
@@ -748,11 +762,12 @@ function seriesEx(ex,sess){
   // Calentamiento y cierre: siempre las series escritas (sin nivel ni semáforo)
   if([1,2,5].indexOf(ex.bloque)>=0)return Math.max(1,n);
   // Cardio por nivel (Brayan 2026-10-27): principiante 4 rondas, intermedia 5, avanzada 6 (sobre las 5 programadas)
-  if(ex.bloque===4)return Math.max(1,n+(nivel===3?1:nivel===1?-1:0)+(sesionFuerte(sess)?1:0));
+  if(ex.bloque===4)return Math.max(1,n+(nivel===3?1:nivel===1?-1:0));
   const esHoy=sess&&S.todaySchedule&&sess.id===S.todaySchedule.session_id;
   // Nivel (excepto sesiones de recuperación activa), Brayan 2026-10-27: todo ejercicio del trabajo principal,
   // programado con 2 o con 3 series, hace 3 en principiante, 4 en intermedia y 5 en avanzada
   if(!isRecovSess)n=Math.max(n,3)+(nivel-1);
+  if(ex.es)n+=ex.es.serie; // escalón 4: una serie más solo en ese ejercicio
   // Semáforo amarillo: −1 serie, salvo que el motor ya la haya pasado a una sesión Suave por ese amarillo
   if(sem==='amarillo'&&!(esHoy&&S.motivoHoy==='amarillo'))n=n-1;
   // Vuelta tras 8+ días sin entrenar: una serie menos en esa primera sesión
@@ -866,6 +881,7 @@ function rSess(){
     ts.avisos.forEach(function(a){h+='<p style="font-size:14px;font-weight:700;color:'+(allD?'#fcd34d':'#E0A458')+';margin-bottom:6px">⚠ '+esc(a)+'</p>';});
     if(tempoText)h+='<p style="font-size:13px;color:'+(allD?C.g2:'#E0C97F')+';margin-bottom:6px">'+tempoText+'</p>';
     if(cueText)h+=cueText;
+      h+=rEscalera(ex,sess);
       h+='<div style="display:flex;gap:6px;margin-bottom:9px">';
       for(let k=0;k<n;k++){
         const d=S.completions[ex.eid+'_'+k];
@@ -936,25 +952,54 @@ function otrasFormas(ex,sess){
 // ¿La versión que ve en pantalla se hace con peso?
 function usaPeso(ex,sess){
   if((ex.bloque&&ex.bloque!==3)||primeraSinCarga(sess))return false;
+  if(ex.es&&ex.es.casa)return true;
   const t=(ex.n||'')+' '+(ex.desc||'');
   return /mancuerna|goblet|barra|smith|m[áa]quina|maleta|press militar/i.test(t)&&!/sin mancuerna|sin peso/i.test(t);
 }
-// Último registro del MISMO movimiento en el mismo escenario (nunca de otro ejercicio del patrón: el peso no sirve)
-function ultimaCarga(ex,cualquierFase){
-  const L=(cualquierFase?S.cargaUlt:S.cargaLog)||{};
-  return L[ex.familia?'fam_'+ex.familia+'_'+(S.escenario||'C'):ex.eid]||null;
-}
-function pesoSugerido(ex){
-  const u=ultimaCarga(ex);if(!u||!u.kg)return ex.carga_kg||null;
-  const sem=S.checkin&&S.checkin.semaforo;
-  if(diaFuerte()&&u.esfuerzo!==3)return sugerirKg({kg:+u.kg,esfuerzo:1});
-  return sem==='amarillo'||sem==='rojo'?u.kg:sugerirKg(u,null);
-}
+function kgTxt(k){return String(k).replace('.',',');}
+// Peso de hoy: el del mismo movimiento con el mismo equipo, ya con lo que la escalera le sube o le baja
+function pesoSugerido(ex){return (ex.es&&ex.es.kg)||ex.carga_kg||null;}
+function litrosTxt(ex){const k=ex.es.kg;return ex.es.casa==='mochila'?'Mochila con '+kgTxt(k)+' litros de agua':kgTxt(k)+(k===1?' litro':' litros')+' en cada botella';}
 function chipsCarga(ex,sess){
-  if(ex.bloque&&ex.bloque!==3)return [];
-  if(usaPeso(ex,sess)){const k=pesoSugerido(ex);if(k)return ['<b style="font-size:15px;color:#fff">'+k+' kg</b> sugerido'];}
-  const u=ultimaCarga(ex);
-  return u&&u.esfuerzo===1&&puedeRetar(ex,sess)?['La vez pasada te quedó fácil, hoy súbele']:[];
+  if((ex.bloque&&ex.bloque!==3)||!usaPeso(ex,sess))return [];
+  if(ex.es&&ex.es.casa)return ['<b style="font-size:15px;color:#fff">'+litrosTxt(ex)+'</b>'];
+  const k=pesoSugerido(ex);
+  return k?['<b style="font-size:15px;color:#fff">'+kgTxt(k)+' kg</b> sugerido']:[];
+}
+// Tarjeta antes de las series: el peso nuevo de hoy, "No tengo más peso" y con qué cargar en casa
+function rEscalera(ex,sess){
+  const o=ex.es;if(!o||S.completions[ex.eid+'_0'])return '';
+  const btn=function(t,f,fuerte){return '<button data-eid="'+ex.eid+'" data-k="'+esc(o.claveLim)+'" onclick="'+f+'" style="flex:1;min-height:48px;padding:8px 6px;border-radius:9px;font-size:14.5px;font-weight:700;'+(fuerte?'border:none;background:#C7372C;color:#fff':'border:1.5px solid #E0C97F;background:none;color:#E0C97F')+'">'+t+'</button>';};
+  const caja=function(t,s,b){return '<div style="margin:12px 0;padding:14px;border-radius:12px;background:rgba(199,55,44,.16);border:1px solid rgba(199,55,44,.4)"><p style="font-size:16.5px;font-weight:800;color:#fff;line-height:1.35">'+t+'</p>'+(s?'<p style="font-size:14.5px;color:'+C.tm+';line-height:1.45;margin-top:4px">'+s+'</p>':'')+'<div style="display:flex;gap:8px;margin-top:12px">'+b+'</div></div>';};
+  if(o.pregunta)return o.pregunta==='mochila'
+    ?caja('¿Tienes una mochila que puedas llenar?','Con botellas de agua adentro te sirve de peso.',btn('Sí tengo',"pesoCasa(this,'mochila')",1)+btn('No',"pesoCasa(this,'nada')"))
+    :caja('¿Tienes dos botellas de agua?','Una en cada mano te sirve de peso.',btn('Sí tengo',"pesoCasa(this,'botellas')",1)+btn('No',"pesoCasa(this,'nada')"));
+  if(o.subePeso&&!(S.escOk&&S.escOk[ex.eid])){
+    if(o.tipo==='banda')return caja('Hoy usa una banda más fuerte','',btn('Listo, la tengo','pesoListo(this)',1)+btn('No tengo una más fuerte','pesoCasa(this,null)'));
+    const cada=/mancuernas/i.test(ex.n+' '+(ex.desc||''))?' en cada mano':'';
+    return caja(o.kg?'Hoy prueba con '+kgTxt(o.kg)+' kg'+cada:'Hoy súbele un poco al peso',o.kg?'':'Al terminar anota con cuánto lo hiciste.',btn('Listo, lo tengo','pesoListo(this)',1)+(o.puedeDecirNo?btn('No tengo más peso','pesoCasa(this,null)'):''));
+  }
+  if(o.limitada||o.conCasa)return '<button data-k="'+esc(o.claveLim)+'" onclick="pesoOtraVez(this)" style="display:block;min-height:44px;padding:0;background:none;border:none;color:'+C.gs+';font-size:14px;text-decoration:underline">'+(o.tipo==='banda'?'Ya tengo una banda más fuerte':'Cambiar el peso que tengo')+'</button>';
+  return '';
+}
+function pesoListo(btn){S.escOk=Object.assign({},S.escOk);S.escOk[btn.dataset.eid]=true;render();}
+// alterno: null = no tiene más peso (y todavía no dice si tiene mochila), 'mochila', 'botellas' o 'nada'
+async function pesoCasa(btn,alterno){
+  const k=btn.dataset.k,f={clave:k,alterno:alterno,desde:today()};
+  S.limites=Object.assign({},S.limites);S.limites[k]=f;render();
+  const r=await sb.from('carga_limites').upsert(Object.assign({client_id:S.user.id},f),{onConflict:'client_id,clave'});
+  if(r.error)console.error('carga_limites:',r.error.message);
+}
+async function pesoOtraVez(btn){
+  const k=btn.dataset.k;S.limites=Object.assign({},S.limites);delete S.limites[k];S.escOk={};render();
+  const r=await sb.from('carga_limites').delete().eq('client_id',S.user.id).eq('clave',k);
+  if(r.error)console.error('carga_limites:',r.error.message);
+}
+// Lo que usaría la próxima vez si hoy le quedó sobrada
+function kgSiguiente(ex,kg){
+  const o=ex.es||{};
+  if(o.casa)return +kg+(o.casa==='mochila'?1:0.5)<=(o.casa==='mochila'?12:2)?+kg+(o.casa==='mochila'?1:0.5):null;
+  return o.limitada?null:sugerirKg({kg:+kg,esfuerzo:1});
 }
 // Solo se invita a subir en verde y en las fases de trabajo: en luna nueva, menguante B y semana 4 lo liviano es la intención
 function puedeRetar(ex,sess){
@@ -967,9 +1012,9 @@ function rMuyFacil(ex,sess,n){
   if(!hechas||!puedeRetar(ex,sess))return '';
   if(!(S.reto&&S.reto[ex.eid]))return '<button data-eid="'+ex.eid+'" onclick="muyFacil(this)" style="width:100%;min-height:44px;margin:12px 0 9px;padding:10px;border-radius:9px;border:1px solid rgba(184,150,62,.45);background:none;color:'+C.gs+';font-size:14.5px;font-weight:600">¿Te está quedando muy fácil?</button>';
   let t;
-  if(usaPeso(ex,sess)){
+  if(usaPeso(ex,sess)&&!(ex.es&&(ex.es.limitada||ex.es.casa))){
     const kg=(S.pesoHoy&&S.pesoHoy[ex.eid])||pesoSugerido(ex);
-    t=kg?'En la serie que sigue usa '+sugerirKg({kg:+kg,esfuerzo:1})+' kg.':'En la serie que sigue toma un peso un poco más pesado.';
+    t=kg?'En la serie que sigue usa '+kgTxt(sugerirKg({kg:+kg,esfuerzo:1}))+' kg.':'En la serie que sigue toma un peso un poco más pesado.';
   }else t=/banda/i.test(ex.n)?'En la serie que sigue usa una banda más fuerte, o acórtala un poco.':'En la serie que sigue hazlo más lento: baja contando tres y sostén 2 segundos antes de volver.';
   return '<p style="margin:12px 0 9px;padding:11px 13px;border-radius:9px;background:rgba(199,55,44,.16);border:1px solid rgba(199,55,44,.35);color:'+C.tm+';font-size:15px;line-height:1.5">'+t+' Las últimas repeticiones te tienen que costar.</p>';
 }
@@ -983,27 +1028,27 @@ function pesoMas(btn){
 function pesoHoy(el){S.pesoHoy=Object.assign({},S.pesoHoy);S.pesoHoy[el.dataset.eid]=String(el.value).replace(',','.');}
 function pesoDe(ex){
   if(S.pesoHoy&&S.pesoHoy[ex.eid]!==undefined)return S.pesoHoy[ex.eid];
-  const u=ultimaCarga(ex,true);
-  return pesoSugerido(ex)||(u&&u.kg)||'';
+  return pesoSugerido(ex)||(ex.es&&ex.es.kgRef)||'';
 }
 const EF_TXT={1:'Sobrada',2:'Justa',3:'Al límite'};
 // Peso que usó + "¿Cómo se sintió?". La usan la lista y el modo guiado
 function rEsfuerzo(ex,sess){
   const ef=S.esfuerzoHecho&&S.esfuerzoHecho[ex.eid],peso=usaPeso(ex,sess),kg=peso?pesoDe(ex):'';
   if(ef){
-    const sube=ef===1&&kg&&puedeRetar(ex,sess)?' La próxima vez: '+sugerirKg({kg:+kg,esfuerzo:1})+' kg.':'';
-    return '<div style="display:flex;align-items:center;gap:8px;background:rgba(184,150,62,.12);border-radius:8px;padding:4px 6px 4px 12px"><span style="flex:1;font-size:14.5px;font-weight:700;color:#E0C97F">✓ '+EF_TXT[ef]+(kg?', '+kg+' kg.':'')+sube+'</span><button data-eid="'+ex.eid+'" onclick="efCambiar(this)" style="min-height:40px;padding:0 10px;background:none;border:none;color:'+C.gs+';font-size:14px;text-decoration:underline">Cambiar</button></div>';
+    const sig=ef===1&&kg&&puedeRetar(ex,sess)?kgSiguiente(ex,kg):null,sube=sig?' La próxima vez: '+kgTxt(sig)+' kg.':'';
+    return '<div style="display:flex;align-items:center;gap:8px;background:rgba(184,150,62,.12);border-radius:8px;padding:4px 6px 4px 12px"><span style="flex:1;font-size:14.5px;font-weight:700;color:#E0C97F">✓ '+EF_TXT[ef]+(kg?', '+kgTxt(kg)+' kg.':'')+sube+'</span><button data-eid="'+ex.eid+'" onclick="efCambiar(this)" style="min-height:40px;padding:0 10px;background:none;border:none;color:'+C.gs+';font-size:14px;text-decoration:underline">Cambiar</button></div>';
   }
   let h='';
   if(peso){
     const b='width:46px;height:46px;border-radius:9px;border:1px solid rgba(184,150,62,.45);background:none;color:'+C.gs+';font-size:22px;font-weight:700';
-    h+='<p style="font-size:14px;font-weight:700;color:#E0C97F;margin-bottom:6px">¿Con cuánto peso lo hiciste?'+(/mancuernas/i.test(ex.n+' '+(ex.desc||''))?' <span style="font-weight:400">(el de una mancuerna)</span>':'')+'</p>'
+    h+='<p style="font-size:14px;font-weight:700;color:#E0C97F;margin-bottom:6px">'+(ex.es&&ex.es.casa==='mochila'?'¿Cuántos kilos llevaba la mochila? <span style="font-weight:400">(1 litro es 1 kilo)</span>':'¿Con cuánto peso lo hiciste?')+(ex.es&&ex.es.casa==='botellas'?' <span style="font-weight:400">(el de una botella, 1 litro es 1 kilo)</span>':'')+(/mancuernas/i.test(ex.n+' '+(ex.desc||''))?' <span style="font-weight:400">(el de una mancuerna)</span>':'')+'</p>'
       +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><button data-eid="'+ex.eid+'" data-d="-1" onclick="pesoMas(this)" aria-label="Menos peso" style="'+b+'">−</button>'
       +'<input id="pk-'+ex.eid+'" data-eid="'+ex.eid+'" type="text" inputmode="decimal" value="'+esc(String(kg))+'" placeholder="0" oninput="pesoHoy(this)" aria-label="Peso en kilos" style="width:84px;height:46px;text-align:center;font-size:18px;font-weight:700;border-radius:9px;border:1px solid rgba(184,150,62,.45);background:'+C.bg+';color:'+C.td+'">'
       +'<button data-eid="'+ex.eid+'" data-d="1" onclick="pesoMas(this)" aria-label="Más peso" style="'+b+'">+</button><span style="font-size:15px;color:'+C.tm+'">kg</span></div>';
   }
   h+='<p style="font-size:14px;font-weight:700;color:#E0C97F;margin-bottom:6px">¿Cómo se sintió?</p><div style="display:flex;gap:6px">';
   [1,2,3].forEach(function(v){h+='<button data-eid="'+ex.eid+'" data-pat="'+esc(ex.patron||'')+'" data-fase="'+(getCurrentFase()||'presencial')+'" data-kg="'+esc(String(kg))+'" data-ef="'+v+'" onclick="efClick(this)" style="flex:1;min-height:44px;padding:8px 4px;border-radius:8px;font-size:14px;font-weight:600;border:2px solid #E0C97F;background:rgba(184,150,62,.12);color:#E0C97F">'+EF_TXT[v]+'</button>';});
+  if(S.faltaPeso===ex.eid)h+='</div><div style="margin-top:8px"><p style="font-size:14.5px;font-weight:700;color:#E0A458;line-height:1.45">Escribe con cuánto peso lo hiciste, así te subo en el momento justo. Si no lo sabes, toca otra vez cómo se sintió.</p>';
   return h+'</div><p style="font-size:14px;color:'+C.tl+';line-height:1.5;margin-top:7px">Sobrada: podías seguir. Justa: te costaron las últimas. Al límite: no salía ni una más.</p>';
 }
 function efCambiar(btn){S.esfuerzoHecho=Object.assign({},S.esfuerzoHecho);delete S.esfuerzoHecho[btn.dataset.eid];render();}
@@ -1216,6 +1261,8 @@ function rGuia(){
   const P=GUIA.pasos,p=P[GUIA.i];
   const sess=S.PROG[GUIA.w]&&S.PROG[GUIA.w][GUIA.s];
   if(!p||!sess)return '';
+  // El ejercicio se vuelve a leer: si dice que no tiene más peso, su dosis cambia ahí mismo
+  if(p.tipo==='fuerza'){const y=exListSesion(sess).find(function(x){return x.eid===p.ex.eid;});if(y){p.ex=y;p.titulo=y.n;}}
   const vbtn=function(ex,k,txt,dosis){
     if(!ytId(ex.v))return '<p class="g-vsin">'+esc(ex.n)+(dosis?'<small class="g-dosis">'+dosis+'</small>':'')+'</p>';
     const ab=GUIA.vid===String(k);
@@ -1248,6 +1295,7 @@ function rGuia(){
       if(ex.cue)c+='<p class="g-cue">'+esc(ex.cue)+'</p>';
       const chs=chipsCarga(ex,sess);
       if(chs.length)c+='<div class="g-chips">'+chs.map(function(x){return '<span class="g-chip">'+x+'</span>';}).join('')+'</div>';
+      c+=rEscalera(ex,sess);
       c+='<div class="g-video">'+vbtn(ex,0,'▶ Ver cómo se hace','')+'</div>';
       const of=otrasFormas(ex,sess);
       if(of.length)c+='<p class="g-que">'+OTRAS_TXT+'</p><div class="g-video g-lista">'+of.map(function(o,k){return vbtn(o,'o'+k,'▶&nbsp; '+esc(o.n),o.donde+(o.desc?'. '+esc(o.desc):''));}).join('')+'</div>';
@@ -2073,18 +2121,21 @@ async function efClick(btn){
   const kg=parseFloat(campo?String(campo.value).replace(',','.'):btn.dataset.kg)||null;
   if(campo)pesoHoy(campo);
   const ef=parseInt(btn.dataset.ef);
+  if(campo&&!kg&&S.faltaPeso!==eid){S.faltaPeso=eid;render();return;} // pide el peso una vez, sin obligar
+  S.faltaPeso=null;
   // Visual inmediato
   const done=Object.assign({},S.esfuerzoHecho);
   done[eid]=ef;
   S.esfuerzoHecho=done;
   render();
   // UPSERT: si ya existe para hoy+fase, actualiza; si no, crea
-  const fila={client_id:S.user.id,exercise_id:eid,patron:btn.dataset.pat||null,escenario:S.escenario||'C',fase:fase,fecha:today(),esfuerzo:ef};
+  const fila={client_id:S.user.id,exercise_id:eid,patron:btn.dataset.pat||null,escenario:S.escenario||'C',fase:fase,fecha:today(),esfuerzo:ef,escalon:escalonHoy(eid),nivel:(S.perfilExt&&S.perfilExt.nivel)||null};
   if(kg)fila.kg=kg; // sin peso escrito no se borra el que Brayan haya anotado hoy
   const{error}=await sb.from('carga_log').upsert(fila,{onConflict:'client_id,exercise_id,fecha,fase'});
   if(error)console.error('carga_log error:',error.message);
 }
 
+function escalonHoy(eid){const e=S.escHoy&&S.escHoy[eid];return e===undefined?null:e;}
 async function registrarEsfuerzo(exerciseId, patron, escenario, fase, kg, esfuerzo){
   const done=Object.assign({},S.esfuerzoHecho);
   done[exerciseId]=esfuerzo;
@@ -2092,7 +2143,7 @@ async function registrarEsfuerzo(exerciseId, patron, escenario, fase, kg, esfuer
   await sb.from('carga_log').insert({
     client_id:S.user.id, exercise_id:exerciseId,
     patron:patron||null, escenario:escenario||S.escenario||'C',
-    fase:fase||'presencial', fecha:today(), kg:kg||null, esfuerzo:esfuerzo
+    fase:fase||'presencial', fecha:today(), kg:kg||null, esfuerzo:esfuerzo, escalon:escalonHoy(exerciseId), nivel:(S.perfilExt&&S.perfilExt.nivel)||null
   });
 }
 
@@ -2552,15 +2603,18 @@ async function loadClientData(){
   }
   // Load carga history for current phase
   const faseHoy=getCurrentFase?getCurrentFase():null;
-  // cargaLog = misma fase (para sugerir el peso); cargaUlt = cualquier fase (para llenar el campo del peso)
-  let cargaLog={},cargaUlt={};
+  // Escalera: lo que marcó antes de hoy en cada ejercicio, y hasta dónde le alcanza el peso en casa
+  let est=null,limites={};
   if(userId){
     try{
-      const clR=await sb.from('carga_log').select('exercise_id,escenario,fase,kg,esfuerzo,fecha').eq('client_id',userId).order('fecha',{ascending:false}).limit(300);
-      const filas=clR.data||[],idsC=filas.map(function(r){return r.exercise_id;}).filter(function(x,i,a){return x&&a.indexOf(x)===i;}),fam={};
-      for(let i=0;i<idsC.length;i+=80){const eF=await sb.from('exercises').select('id,familia').in('id',idsC.slice(i,i+80));(eF.data||[]).forEach(function(e){fam[e.id]=e.familia;});}
-      const poner=function(L,r){const k=fam[r.exercise_id]?'fam_'+fam[r.exercise_id]+'_'+r.escenario:r.exercise_id;if(!L[k])L[k]=r;};
-      filas.forEach(function(r){if(r.fase===faseHoy)poner(cargaLog,r);if(r.kg)poner(cargaUlt,r);});
+      const lR=await sb.from('carga_limites').select('clave,alterno,desde').eq('client_id',userId);
+      if(lR.error)console.error('carga_limites:',lR.error.message);
+      (lR.data||[]).forEach(function(l){limites[l.clave]=l;});
+      const clR=await sb.from('carga_log').select('exercise_id,escenario,fase,kg,esfuerzo,fecha,escalon,nivel').eq('client_id',userId).lt('fecha',today()).order('fecha',{ascending:false}).limit(800);
+      if(clR.error)console.error('carga:',clR.error.message);
+      const filas=clR.data||[],idsC=filas.map(function(r){return r.exercise_id;}).filter(function(x,i,a){return x&&a.indexOf(x)===i;}),info={};
+      for(let i=0;i<idsC.length;i+=80){const eF=await sb.from('exercises').select('id,familia,name,reps_range,sessions(session_type)').in('id',idsC.slice(i,i+80));(eF.data||[]).forEach(function(e){info[e.id]=e;});}
+      est=ESCALERA.estados(filasEscalera(filas,info,variantes),limites,perfilExt.nivel||2);
     }catch(e){console.error('carga:',e);}
   }
   const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);
@@ -2571,7 +2625,7 @@ async function loadClientData(){
   const allSchedR=await sb.from('scheduled_sessions').select('*').eq('client_id',userId).gte('scheduled_date',today()).order('scheduled_date').limit(62);
   const allSchedule=allSchedR.data||[];
   const defaultWeek=currentProgWeek(lastBleeding,cycleLen);
-  set({loading:false,view:perfilExt.estado==='pausada'?'pausa':PROG.length===0&&!enCamino?'no_prog':'main',tab:PROG.length===0&&enCamino?'camino':'hoy',profile:profile,prog:prog,PROG:PROG,week:defaultWeek,cycleHistory:cycleHistory,lastBleeding:lastBleeding,cycleLen:perfilExt.duracion_ciclo||28,symLog:symLog,menoLog:menoLog,meas:results[5].data||[],completions:completions,todaySchedule:todaySchedule,upcomingSchedule:upcomingSchedule,allSchedule:allSchedule,perfilExt:perfilExt,checkin:checkin,motorTarjeta:motorTarjeta,escenario:escenario,cargaLog:cargaLog,cargaUlt:cargaUlt,grupoData:grupoData,variantes:variantes,consFotos:consFotos,enCamino:enCamino,clases:clases,motor:motor,motivoHoy:null});
+  set({loading:false,view:perfilExt.estado==='pausada'?'pausa':PROG.length===0&&!enCamino?'no_prog':'main',tab:PROG.length===0&&enCamino?'camino':'hoy',profile:profile,prog:prog,PROG:PROG,week:defaultWeek,cycleHistory:cycleHistory,lastBleeding:lastBleeding,cycleLen:perfilExt.duracion_ciclo||28,symLog:symLog,menoLog:menoLog,meas:results[5].data||[],completions:completions,todaySchedule:todaySchedule,upcomingSchedule:upcomingSchedule,allSchedule:allSchedule,perfilExt:perfilExt,checkin:checkin,motorTarjeta:motorTarjeta,escenario:escenario,est:est,limites:limites,grupoData:grupoData,variantes:variantes,consFotos:consFotos,enCamino:enCamino,clases:clases,motor:motor,motivoHoy:null});
   if(PROG.length===0&&enCamino)cargarCamino();
   aplicarMotor();
 }
@@ -2835,6 +2889,14 @@ async function initBatchEsfuerzo(){
   const needsBatch=withCarga.filter(function(ex){return !markedToday.has(ex.eid);});
   if(needsBatch.length===0){markSessionDone();return;}
   set({showBatchEsfuerzo:true,batchEsfuerzoExs:needsBatch});
+}
+
+// Filas de carga_log listas para la escalera
+function filasEscalera(filas,info,V){
+  return filas.filter(function(r){return info[r.exercise_id];}).map(function(r){
+    const x=info[r.exercise_id],e=r.escenario||'C',va=x.familia&&(V[x.familia+'_'+e]||(e==='C'&&V[x.familia+'_B']));
+    return{clave:ESCALERA.clave(x.familia,x.name),fam:x.familia,esc:e,fase:r.fase,fecha:r.fecha,kg:r.kg,esfuerzo:r.esfuerzo,escalon:r.escalon,nivel:r.nivel,liviana:ESCALERA.liviana(r.fase,x.sessions&&x.sessions.session_type),tipo:ESCALERA.tipoCarga(va?va.n+' '+(va.d||''):x.name,x.reps_range)};
+  });
 }
 
 async function markSessionDone(){
