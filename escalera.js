@@ -14,6 +14,8 @@ const ESCALERA=(function(){
     sentadilla:['mochila','Sentadilla con mochila','Abraza la mochila contra el pecho.'],
     sentadilla_silla:['mochila','Sentadilla a silla con mochila','Abraza la mochila contra el pecho.'],
     sentadilla_pausa:['mochila','Sentadilla con pausa y mochila','Abraza la mochila contra el pecho.'],
+    sentadilla_sumo:['mochila','Sentadilla sumo con mochila','Agárrala con las dos manos, entre las piernas.'],
+    sentadilla_lateral:['mochila','Sentadilla lateral con mochila','Abraza la mochila contra el pecho.'],
     peso_muerto_rumano:['mochila','Peso muerto rumano con mochila','Agárrala con las dos manos, pegada a las piernas.'],
     hip_thrust:['mochila','Puente de glúteo con mochila','Ponla sobre la cadera y sujétala con las manos.'],
     empuje_cadera:['mochila','Empuje de cadera con mochila','Ponla sobre la cadera y sujétala con las manos.'],
@@ -22,12 +24,16 @@ const ESCALERA=(function(){
   };
   // Versión más difícil de cada movimiento, solo las que ya tienen video
   const MAS_DIFICIL={
-    A:{sentadilla_silla:'sentadilla',sentadilla:'baja_dos_sube_una',baja_dos_sube_una:'sentadilla_una_pierna',sentadilla_pausa:'bulgara',zancada:'bulgara',hip_thrust:'empuje_una_pierna',empuje_cadera:'empuje_una_pierna'},
-    B:{sentadilla_silla:'sentadilla',sentadilla:'bulgara',sentadilla_pausa:'bulgara',zancada:'bulgara',hip_thrust:'empuje_una_pierna',empuje_cadera:'empuje_una_pierna'}
+    A:{sentadilla_silla:'sentadilla',sentadilla:'baja_dos_sube_una',sentadilla_sumo:'baja_dos_sube_una',baja_dos_sube_una:'sentadilla_una_pierna',sentadilla_pausa:'desplante_elevado',zancada:'desplante_elevado',desplantes_atras:'desplante_elevado',desplante_elevado:'bulgara',hip_thrust:'empuje_una_pierna',empuje_cadera:'empuje_una_pierna'},
+    B:{sentadilla_silla:'sentadilla',sentadilla:'sentadilla_hombros',sentadilla_sumo:'sentadilla_hombros',sentadilla_hombros:'bulgara',sentadilla_pausa:'desplante_elevado',zancada:'desplante_elevado',desplantes_atras:'desplante_elevado',desplante_elevado:'bulgara',hip_thrust:'empuje_una_pierna',empuje_cadera:'empuje_una_pierna'}
   };
-  MAS_DIFICIL.C=MAS_DIFICIL.B;
-  const POR_LADO=['bulgara','baja_dos_sube_una','sentadilla_una_pierna','empuje_una_pierna'];
+  MAS_DIFICIL.C=Object.assign({},MAS_DIFICIL.B,{sentadilla:'bulgara'}); // de la Smith pasa directo a la búlgara
+  const POR_LADO=['desplante_elevado','bulgara','baja_dos_sube_una','sentadilla_una_pierna','empuje_una_pierna'];
   const EXTRA={baja_dos_sube_una_A:{n:'Baja con dos piernas, sube con una',v:'https://youtube.com/shorts/8mD9DHn2eik',d:null}};
+  // Compuestos (dos patrones en uno): van en el espacio del cardio y solo cuando ya domina cada parte por separado.
+  // Dominar = 2 entrenos fuertes seguidos con mancuernas o en gimnasio marcados Justa o Sobrada. Una vez lo logra, queda.
+  const DOMINIO={sentadilla:['sentadilla','sentadilla_silla','sentadilla_pausa','sentadilla_sumo'],press:['press_hombro'],bisagra:['peso_muerto_rumano']},DOMINIO_VECES=2;
+  const COMPUESTOS={sentadilla_press:['sentadilla','press'],sentadilla_swing:['sentadilla','press','bisagra']};
   const NOMBRE=['Inicio','Más control','Más repeticiones','Más peso','Una serie más','Menos descanso','Llegó al tope'];
 
   function base(n){return String(n||'').replace(/\s*\([^)]*\)\s*$/,'').trim();}
@@ -44,6 +50,11 @@ const ESCALERA=(function(){
     const g=function(e){return V[fam+'_'+e]||EXTRA[fam+'_'+e];};
     return esc==='C'?(g('C')||g('B')||g('A')):esc==='B'?(g('B')||g('A')):g('A');
   }
+  // ¿Ya domina las partes de este compuesto? Sin mancuernas (A) no aplica
+  function compuesto(id,est,esc,V){
+    const p=COMPUESTOS[id],d=(est&&est.dom)||{};
+    return p&&esc!=='A'&&p.every(function(g){return d[g]>=DOMINIO_VECES;})?(V[id+'_B']||null):null;
+  }
   function redondo(x){return Math.round(x*2)/2;}
   function paso(kg){return kg<10?1.25:kg<20?2.5:5;}
   function mas(kg){return redondo(kg+paso(kg));}
@@ -54,13 +65,18 @@ const ESCALERA=(function(){
 
   // filas: [{clave,fam,esc,fase,fecha,kg,esfuerzo,escalon,nivel,tipo,liviana}] SIN las de hoy. Devuelve el estado de cada movimiento.
   function estados(filas,limites,nivel){
-    const E={},K={},dias={};
+    const E={},K={},D2={},dias={};
     filas.forEach(function(r){(dias[r.fecha]=dias[r.fecha]||[]).push(r);});
     Object.keys(dias).sort().forEach(function(f){
       const D=dias[f];
       // Filas viejas, de antes de la escalera: se calcula qué escalón les habría tocado ese día
       const viejas=D.filter(function(r){return (r.escalon===null||r.escalon===undefined)&&!r.liviana&&E[r.clave];});
       const vistos={};
+      Object.keys(DOMINIO).forEach(function(g){
+        const m=D.filter(function(r){return DOMINIO[g].indexOf(r.fam)>=0&&r.esc!=='A'&&r.esfuerzo&&!r.liviana&&!(r.escalon<0);});
+        if(!m.length||D2[g]>=DOMINIO_VECES)return;
+        D2[g]=m.some(function(r){return r.esfuerzo===3;})?0:(D2[g]||0)+1;
+      });
       elegir(viejas.filter(function(r){return vistos[r.clave]?false:(vistos[r.clave]=1);}).map(function(r){
         const st=E[r.clave],puede=r.tipo!=='cuerpo'&&!lim(limites,r.clave,r.esc,r.tipo);
         return{st:st,d:decidir(st,{puede:puede,version:!!(MAS_DIFICIL[r.esc]||{})[mostrada(r.fam,st.v,r.esc)],sube:true,nivel:nivel})};
@@ -72,7 +88,7 @@ const ESCALERA=(function(){
           if(st.v!==v||st.e!==Math.min(e,5)||st.tope!==(e===TOPE))Object.assign(st,nuevo(),{v:v,e:Math.min(e,5),tope:e===TOPE});
         }
         if(r.kg){
-          const m=mostrada(r.fam||r.clave,st.v,r.esc),l=lim(limites,r.clave,r.esc,r.tipo),casa=l&&CASA[m]&&(l.alterno==='mochila'||l.alterno==='botellas')&&l.desde&&r.fecha>=l.desde;
+          const m=mostrada(r.fam||r.clave,cuenta?st.v:0,r.esc),l=lim(limites,r.clave,r.esc,r.tipo),casa=l&&CASA[m]&&(l.alterno==='mochila'||l.alterno==='botellas')&&l.desde&&r.fecha>=l.desde;
           const k=m+'|'+(casa?'M':r.esc);
           if(r.liviana)K[k+'|'+r.liviana]=+r.kg;else K[k]=+r.kg;
           K['*'+k]=+r.kg; // el último en cualquier fase, solo para llenar el campo
@@ -86,7 +102,7 @@ const ESCALERA=(function(){
         if(r.nivel&&nivel&&r.nivel<nivel&&st.e>=4){const v=st.v;Object.assign(st,nuevo(),{v:v,e:3});}
       });
     });
-    return{E:E,K:K};
+    return{E:E,K:K,dom:D2};
   }
   function aplicarMov(st,d){Object.assign(st,nuevo(),{v:d.v,e:d.e,tope:!!d.tope});}
   // Qué movimiento le toca. c: {puede: hay más peso, version: hay versión más difícil libre, sube: hoy es día de subir, perfecto, nivel}
@@ -117,7 +133,10 @@ const ESCALERA=(function(){
   function sesion(items,c){
     const est=c.est||{E:{},K:{}},en={};items.forEach(function(it){if(it.fam)en[it.fam]=1;});
     const L=items.map(function(it){
-      const st=c.cuenta&&est.E[it.clave]||nuevo(),fam=it.fam?mostrada(it.fam,st.v,it.esc):null;
+      let st=c.cuenta&&est.E[it.clave]||nuevo(),fam=it.fam?mostrada(it.fam,st.v,it.esc):null;
+      // Si su versión más difícil ya está en la sesión como otro ejercicio, hoy hace la original y ese día no cuenta
+      const doble=!!fam&&fam!==it.fam&&!!en[fam];
+      if(doble){st=Object.assign(nuevo(),{e:3});fam=it.fam;}
       const l=lim(c.limites,it.clave,it.esc,it.tipo)||{};
       const va=fam&&fam!==it.fam?variante(c.V,fam,it.esc):null,tipo=va?tipoCarga(va.n+' '+(va.d||'')):it.tipo;
       const m=fam||it.clave,casa=it.esc!=='C'&&CASA[m]||null,enCasa=!!casa&&l.alterno===casa[0],kKg=m+'|'+(enCasa?'M':it.esc);
@@ -128,14 +147,14 @@ const ESCALERA=(function(){
       const ofrece=casa&&!enCasa&&l.alterno!=='nada'&&total<maxC&&(tipo==='cuerpo'||(l.clave&&tipo==='peso'&&casa[0]==='mochila'));
       const puede=enCasa?(kg||0)<maxC:tipo!=='cuerpo'&&!l.clave;
       const sig=fam?(MAS_DIFICIL[it.esc]||{})[fam]:null;
-      return{it:it,st:st,l:l,m:m,enCasa:enCasa,casa:casa,maxC:maxC,ofrece:ofrece,puede:puede,tipo:tipo,kg:kg,total:total,plural:plural,
-        d:c.cuenta?decidir(st,{puede:puede,version:!!sig&&!en[sig]&&!!variante(c.V,sig,it.esc),ocupada:!!sig&&!!en[sig],sube:c.sube,perfecto:c.perfecto,nivel:c.nivel}):null};
+      return{it:it,st:st,doble:doble,l:l,m:m,enCasa:enCasa,casa:casa,maxC:maxC,ofrece:ofrece,puede:puede,tipo:tipo,kg:kg,total:total,plural:plural,
+        d:c.cuenta&&!doble?decidir(st,{puede:puede,version:!!sig&&!en[sig]&&!!variante(c.V,sig,it.esc),ocupada:!!sig&&!!en[sig],sube:c.sube,perfecto:c.perfecto,nivel:c.nivel}):null};
     });
     elegir(L);
     return L.map(function(x){
       const it=x.it,d=x.d,v=d?d.v:x.st.v,e=c.cuenta?(d?d.e:x.st.e):0,tope=d?!!d.tope:x.st.tope;
       let kg=x.kg,tipo=x.tipo,enCasa=x.enCasa,puede=x.puede,m=x.m,sube=!!(d&&d.peso>0);
-      const o={escalon:c.cuenta?v*10+(tope?TOPE:e):-1,e:e,nombre:NOMBRE[tope?TOPE:e],tope:tope,mueve:d?(d.baja?-1:1):0,serie:e>=4&&c.nivel<3?1:0};
+      const o={escalon:c.cuenta&&!x.doble?v*10+(tope?TOPE:e):-1,e:e,nombre:NOMBRE[tope?TOPE:e],tope:tope,mueve:d?(d.baja?-1:1):0,serie:e>=4&&c.nivel<3?1:0};
       if(it.fam&&c.cuenta&&v>0){
         m=mostrada(it.fam,v,it.esc);const va=variante(c.V,m,it.esc);
         if(va&&m!==it.fam){o.variante={fam:m,n:va.n,v:va.v,d:va.d};tipo=tipoCarga(va.n+' '+(va.d||''));if(m!==x.m){kg=(est.K||{})[m+'|'+it.esc]||null;enCasa=false;sube=false;puede=tipo!=='cuerpo'&&!x.l.clave;}}
@@ -179,5 +198,5 @@ const ESCALERA=(function(){
     for(let k=1;k<p.length;k++)if(e>=5)p[k]=p[k].replace(/(\d+)\s*s\s*desc/i,function(_,s){return Math.max(30,+s-15)+'s desc';});
     return p.filter(function(s,k){return !(quitaPalabra&&k>0&&/^((mancuerna\s+)?(muy\s+)?(ligera|moderada)|peso corporal)\b/i.test(s));}).join(' · ');
   }
-  return{clave:clave,base:base,liviana:liviana,tipoCarga:tipoCarga,estados:estados,sesion:sesion,NOMBRE:NOMBRE,TOPE:TOPE,mostrada:mostrada};
+  return{clave:clave,base:base,liviana:liviana,tipoCarga:tipoCarga,estados:estados,sesion:sesion,compuesto:compuesto,NOMBRE:NOMBRE,TOPE:TOPE,mostrada:mostrada};
 })();

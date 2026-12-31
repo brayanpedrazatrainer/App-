@@ -14,7 +14,7 @@ input,textarea,select{font-family:inherit}
 </head>
 <body>
 <div id="app"></div>
-<script src="escalera.js?v=2"></script>
+<script src="escalera.js?v=3"></script>
 <script>
 const {createClient}=supabase;
 const SB_URL='https://brqojlcdtzmqfurztbnm.supabase.co';
@@ -835,8 +835,10 @@ function entEstado(f){
 function entEscalera(f,L,nivel,sem,aj){
   const E=S.ent,b3=L.filter(x=>x.bloque===3),st=entEstado(f),liv=ESCALERA.liviana(entFase(f),(E.ses[entFila(f).session_id]||{}).session_type),cuenta=sem==='verde'&&!liv,k=E.checks[f],d28=fechaMas(f,-28);
   const perf=!!k&&k.semaforo==='verde'&&k.energia===3&&k.animo===3&&k.sueno===3&&k.molestias===1&&E.sched.filter(x=>x.status==='completed'&&x.scheduled_date<f&&x.scheduled_date>=d28).length>=8;
+  const sube=cuenta&&!/^(vuelta|freno|peri_freno|sin_entreno)/.test(aj||'');
+  L.forEach(x=>{const co=x.comp&&sube?ESCALERA.compuesto(x.comp,st.est,entEsc(f),st.V):null;if(co){x.n=co.n;x.v=co.v||x.v;x.desc=co.d||null;}}); // cardio con peso
   const R=ESCALERA.sesion(b3.map(x=>({clave:ESCALERA.clave(x.fam,x.n),fam:x.fam,esc:entEsc(f),nombre:x.n,desc:x.desc,tipo:ESCALERA.tipoCarga(x.n+' '+(x.desc||''),x.reps),reps:x.reps})),
-    {liviana:liv,cuenta:cuenta,sube:cuenta&&!/^(vuelta|freno|peri_freno|sin_entreno)/.test(aj||''),perfecto:perf,nivel:nivel,V:st.V,limites:E.limites||{},est:st.est});
+    {liviana:liv,cuenta:cuenta,sube:sube,perfecto:perf,nivel:nivel,V:st.V,limites:E.limites||{},est:st.est});
   b3.forEach((x,i)=>{const o=R[i];x.es=o;x.series+=o.serie;if(o.reps)x.reps=o.reps;if(o.kg)x.kg=o.kg;
     if(o.variante){x.n=o.variante.n;x.v=o.variante.v||x.v;x.desc=o.variante.d||null;}
     if(o.control)x.cue=o.control+(x.cue?' '+x.cue:'');});
@@ -860,7 +862,7 @@ function entLista(f){
       s=Math.max(1,s);
     }
     if(sin&&x.bloque===3&&!/banda/i.test(n)){kg=null;const p=String(reps||'').split('·');if(p[1]&&!/desc/i.test(p[1]))p[1]=' Peso corporal ';reps=p.join('·');}
-    return{clave:x.id,eid:x.id,fam:x.familia||null,n:n,nota:nota,v:v,desc:d,reps:reps,series:s,bloque:x.bloque||3,patron:patronDe(x),cue:x.cue,tempo:x.tempo,kg:kg};
+    return{clave:x.id,eid:x.id,fam:x.familia||null,comp:x.compuesto||null,n:n,nota:nota,v:v,desc:d,reps:reps,series:s,bloque:x.bloque||3,patron:patronDe(x),cue:x.cue,tempo:x.tempo,kg:kg};
   });
   if(!recup&&!sin&&row)entEscalera(f,L,nivel,sem,row.ajuste);
   if(sem==='rojo')L=L.filter(x=>[1,2,5].indexOf(x.bloque)>=0);

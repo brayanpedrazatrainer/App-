@@ -81,14 +81,14 @@ input[type=range]{accent-color:var(--gold);width:100%;display:block;background:n
 </head>
 <body>
 <div id="app"></div>
-<script src="escalera.js?v=2"></script>
+<script src="escalera.js?v=3"></script>
 <script>
 const {createClient}=supabase;
 const sb=createClient(
   'https://brqojlcdtzmqfurztbnm.supabase.co',
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJycW9qbGNkdHptcWZ1cnp0Ym5tIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0ODU0MzgsImV4cCI6MjA5NzA2MTQzOH0.488ohWs2e33EWQ_J_OFfH7GIypItGKBN7GoR6_ymS_4'
 );
-const APP_VERSION='2026.12.30a';
+const APP_VERSION='2026.12.30b';
 // Paleta de El Reino: tinta, paneles marrón oscuro, crema, dorado y rojo de marca
 const C={pr:'#C7372C',dk:'#710D0B',bk:'#0E0B0A',g2:'#A08D82',g3:'rgba(184,150,62,.28)',bg:'#0E0B0A',wh:'#221818',td:'#F2E9DC',tm:'#D8C9B6',tl:'#A08D82',gold:'#B8963E',gs:'#E0C97F'};
 const PHASES=[
@@ -740,10 +740,14 @@ function entrenos28(){
 function subirEscalera(L,nivel,sem,sess){
   const liv=ESCALERA.liviana(getCurrentFase(),sess.type),cuenta=sem==='verde'&&!liv,b3=L.filter(function(x){return x.bloque===3;});
   const aj=S.motivoHoy||(S.todaySchedule&&S.todaySchedule.ajuste)||'';
+  const hoySube=cuenta&&!/^(vuelta|freno|peri_freno|sin_entreno)/.test(aj);
   const R=ESCALERA.sesion(b3.map(function(x){return{clave:ESCALERA.clave(x.familia,x.n),fam:x.familia,esc:S.escenario||'C',nombre:x.n,desc:x.desc,tipo:ESCALERA.tipoCarga(x.n+' '+(x.desc||''),x.reps),reps:x.reps};}),
-    {liviana:liv,cuenta:cuenta,sube:cuenta&&!/^(vuelta|freno|peri_freno|sin_entreno)/.test(aj),perfecto:checkinPerfecto()&&entrenos28()>=8,nivel:nivel,V:S.variantes||{},limites:S.limites,est:S.est});
+    {liviana:liv,cuenta:cuenta,sube:hoySube,perfecto:checkinPerfecto()&&entrenos28()>=8,nivel:nivel,V:S.variantes||{},limites:S.limites,est:S.est});
   S.escHoy=S.escHoy||{};
   return L.map(function(x){
+    // Cardio con peso: un ejercicio compuesto en lugar del cardio, solo en días fuertes y si ya domina sus partes
+    const co=x.compuesto&&hoySube?ESCALERA.compuesto(x.compuesto,S.est,S.escenario||'C',S.variantes||{}):null;
+    if(co)return Object.assign({},x,{n:co.n,v:co.v||x.v,desc:co.d||null,familia:x.compuesto,impacto:'bajo'});
     const o=R[b3.indexOf(x)];if(!o)return x;
     S.escHoy[x.eid]=o.escalon;
     const y=Object.assign({},x,{es:o});
@@ -2383,7 +2387,7 @@ async function cargarSesionEnProg(id){
   if(!sR.data)return;
   const s=sR.data;
   const ses={id:s.id,week:s.week_number||1,day:'Día '+(s.day_number||1),type:s.session_type||'Sesión',
-    ex:(eR.data||[]).map(function(e){return {eid:e.id,n:e.name,m:e.muscle_group,sets:e.sets_count,reps:e.reps_range,v:e.video_url||'',bloque:e.bloque||null,patron:e.patron||null,carga_pct:e.carga_pct||null,carga_kg:e.carga_kg||null,tempo:e.tempo||null,cue:e.cue||null,familia:e.familia||null,equipo:e.equipo||null,impacto:e.impacto||null};})};
+    ex:(eR.data||[]).map(function(e){return {eid:e.id,n:e.name,m:e.muscle_group,sets:e.sets_count,reps:e.reps_range,v:e.video_url||'',bloque:e.bloque||null,patron:e.patron||null,carga_pct:e.carga_pct||null,carga_kg:e.carga_kg||null,tempo:e.tempo||null,cue:e.cue||null,familia:e.familia||null,equipo:e.equipo||null,impacto:e.impacto||null,compuesto:e.compuesto||null};})};
   S.PROG=(S.PROG||[]).concat([[ses]]);
 }
 // Aplica la decisión: al abrir la app y cada vez que guarda o cambia el check-in
@@ -2526,7 +2530,7 @@ async function loadClientData(){
             const w=(s.week_number||1)-1;
             (wk[w]=wk[w]||[]).push({
               id:s.id,day:'Día '+(s.day_number||1),type:s.session_type||'Sesión',
-              ex:(byS[s.id]||[]).map(function(e){return {eid:e.id,n:e.name,m:e.muscle_group,sets:e.sets_count,reps:e.reps_range,v:e.video_url||'',bloque:e.bloque||null,patron:e.patron||null,carga_pct:e.carga_pct||null,carga_kg:e.carga_kg||null,tempo:e.tempo||null,cue:e.cue||null,familia:e.familia||null,equipo:e.equipo||null,impacto:e.impacto||null};})
+              ex:(byS[s.id]||[]).map(function(e){return {eid:e.id,n:e.name,m:e.muscle_group,sets:e.sets_count,reps:e.reps_range,v:e.video_url||'',bloque:e.bloque||null,patron:e.patron||null,carga_pct:e.carga_pct||null,carga_kg:e.carga_kg||null,tempo:e.tempo||null,cue:e.cue||null,familia:e.familia||null,equipo:e.equipo||null,impacto:e.impacto||null,compuesto:e.compuesto||null};})
             });
           });
           PROG=Object.keys(wk).sort(function(a,b){return a-b;}).map(function(k){return wk[k];});
@@ -2549,7 +2553,7 @@ async function loadClientData(){
       exs.forEach(function(e){(byS[e.session_id]=byS[e.session_id]||[]).push(e);});
       const extra=((sR&&sR.data)||[]).map(function(s){
         return {id:s.id,week:s.week_number||1,day:'Día '+(s.day_number||1),type:s.session_type||'Sesión',
-          ex:(byS[s.id]||[]).map(function(e){return {eid:e.id,n:e.name,m:e.muscle_group,sets:e.sets_count,reps:e.reps_range,v:e.video_url||'',bloque:e.bloque||null,patron:e.patron||null,carga_pct:e.carga_pct||null,carga_kg:e.carga_kg||null,tempo:e.tempo||null,cue:e.cue||null,familia:e.familia||null,equipo:e.equipo||null,impacto:e.impacto||null};})};
+          ex:(byS[s.id]||[]).map(function(e){return {eid:e.id,n:e.name,m:e.muscle_group,sets:e.sets_count,reps:e.reps_range,v:e.video_url||'',bloque:e.bloque||null,patron:e.patron||null,carga_pct:e.carga_pct||null,carga_kg:e.carga_kg||null,tempo:e.tempo||null,cue:e.cue||null,familia:e.familia||null,equipo:e.equipo||null,impacto:e.impacto||null,compuesto:e.compuesto||null};})};
       });
       if(extra.length){
         PROG=PROG.concat([extra]);
@@ -2640,7 +2644,7 @@ function buildProg(prog){
       return {
         id:sess.id,week:wn,day:'Día '+sess.day_number,type:sess.session_type,
         ex:(sess.exercises||[]).sort(function(a,b){return a.order_index-b.order_index}).map(function(ex){
-          return {eid:ex.id,n:ex.name,m:ex.muscle_group,sets:ex.sets_count,reps:ex.reps_range,v:ex.video_url||'',bloque:ex.bloque||null,patron:ex.patron||null,carga_pct:ex.carga_pct||null,carga_kg:ex.carga_kg||null,tempo:ex.tempo||null,cue:ex.cue||null,familia:ex.familia||null,equipo:ex.equipo||null,impacto:ex.impacto||null}
+          return {eid:ex.id,n:ex.name,m:ex.muscle_group,sets:ex.sets_count,reps:ex.reps_range,v:ex.video_url||'',bloque:ex.bloque||null,patron:ex.patron||null,carga_pct:ex.carga_pct||null,carga_kg:ex.carga_kg||null,tempo:ex.tempo||null,cue:ex.cue||null,familia:ex.familia||null,equipo:ex.equipo||null,impacto:ex.impacto||null,compuesto:ex.compuesto||null}
         })
       }
     });
