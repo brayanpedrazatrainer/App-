@@ -32,8 +32,11 @@ const ESCALERA=(function(){
   const EXTRA={baja_dos_sube_una_A:{n:'Baja con dos piernas, sube con una',v:'https://youtube.com/shorts/8mD9DHn2eik',d:null}};
   // Compuestos (dos patrones en uno): van en el espacio del cardio y solo cuando ya domina cada parte por separado.
   // Dominar = 2 entrenos fuertes seguidos con mancuernas o en gimnasio marcados Justa o Sobrada. Una vez lo logra, queda.
-  const DOMINIO={sentadilla:['sentadilla','sentadilla_silla','sentadilla_pausa','sentadilla_sumo'],press:['press_hombro'],bisagra:['peso_muerto_rumano']},DOMINIO_VECES=2;
-  const COMPUESTOS={sentadilla_press:['sentadilla','press'],sentadilla_swing:['sentadilla','press','bisagra']};
+  const SENT=['sentadilla','sentadilla_silla','sentadilla_pausa','sentadilla_sumo'];
+  const DOMINIO={sentadilla:SENT,sentadilla_libre:SENT,press:['press_hombro'],bisagra:['peso_muerto_rumano']},DOMINIO_VECES=2;
+  const COMPUESTOS={sentadilla_press:['sentadilla','press'],sentadilla_swing:['sentadilla','press','bisagra'],sentadilla_pierna_lateral:['sentadilla']};
+  // Los que también se pueden hacer sin mancuernas: aquí cuenta la sentadilla con o sin peso
+  const COMPUESTOS_LIBRES={sentadilla_pierna_lateral:['sentadilla_libre']};
   const NOMBRE=['Inicio','Más control','Más repeticiones','Más peso','Una serie más','Menos descanso','Llegó al tope'];
 
   function base(n){return String(n||'').replace(/\s*\([^)]*\)\s*$/,'').trim();}
@@ -50,10 +53,10 @@ const ESCALERA=(function(){
     const g=function(e){return V[fam+'_'+e]||EXTRA[fam+'_'+e];};
     return esc==='C'?(g('C')||g('B')||g('A')):esc==='B'?(g('B')||g('A')):g('A');
   }
-  // ¿Ya domina las partes de este compuesto? Sin mancuernas (A) no aplica
+  // ¿Ya domina las partes de este compuesto? Devuelve la versión que le toca, o null si sigue con su cardio normal
   function compuesto(id,est,esc,V){
-    const p=COMPUESTOS[id],d=(est&&est.dom)||{};
-    return p&&esc!=='A'&&p.every(function(g){return d[g]>=DOMINIO_VECES;})?(V[id+'_B']||null):null;
+    const d=(est&&est.dom)||{},ok=function(p){return !!p&&p.every(function(g){return d[g]>=DOMINIO_VECES;});};
+    return (esc!=='A'&&ok(COMPUESTOS[id])&&V[id+'_B'])||(ok(COMPUESTOS_LIBRES[id])&&V[id+'_A'])||null;
   }
   function redondo(x){return Math.round(x*2)/2;}
   function paso(kg){return kg<10?1.25:kg<20?2.5:5;}
@@ -73,7 +76,7 @@ const ESCALERA=(function(){
       const viejas=D.filter(function(r){return (r.escalon===null||r.escalon===undefined)&&!r.liviana&&E[r.clave];});
       const vistos={};
       Object.keys(DOMINIO).forEach(function(g){
-        const m=D.filter(function(r){return DOMINIO[g].indexOf(r.fam)>=0&&r.esc!=='A'&&r.esfuerzo&&!r.liviana&&!(r.escalon<0);});
+        const m=D.filter(function(r){return DOMINIO[g].indexOf(r.fam)>=0&&(g==='sentadilla_libre'||r.esc!=='A')&&r.esfuerzo&&!r.liviana&&!(r.escalon<0);});
         if(!m.length||D2[g]>=DOMINIO_VECES)return;
         D2[g]=m.some(function(r){return r.esfuerzo===3;})?0:(D2[g]||0)+1;
       });
