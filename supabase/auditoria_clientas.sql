@@ -13,7 +13,7 @@ with oct as (
     exists(select 1 from exercises e where e.session_id = o.sid and e.bloque = 5) b5,
     exists(select 1 from exercises e where e.session_id = o.sid and e.bloque is null) sin_bloque,
     exists(select 1 from exercises e where e.session_id = o.sid and e.bloque = 3 and e.familia is null
-           and e.name !~* '(banda|bird dog|dead bug|plancha|toque)') sin_familia,
+           and e.name !~* '(banda|bird dog|dead bug|plancha|toque|bicicleta abdominal|puente de glúteo)') sin_familia,
     exists(select 1 from exercises e where e.session_id = o.sid and e.bloque = 4 and e.impacto = 'alto'
            and not exists (select 1 from variantes v where v.familia = e.familia and v.escenario = 'L')) cardio_sin_version_sin_salto
   from oct o

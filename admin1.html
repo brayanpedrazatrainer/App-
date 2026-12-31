@@ -703,9 +703,9 @@ function entSel(css){return `padding:10px;border:1px solid ${C.g3};border-radius
 // Cola de guardado: cada marca queda primero en el celular y se envía; sin internet espera y reintenta sola
 const ENTQ={ocupada:null,falla:false,timer:null};
 function entCola(){try{return JSON.parse(localStorage.getItem('entq')||'[]');}catch(e){return [];}}
-function entColaSet(q){localStorage.setItem('entq',JSON.stringify(q));entEstado();}
+function entColaSet(q){localStorage.setItem('entq',JSON.stringify(q));entAviso();}
 function entEstadoTxt(){const n=entCola().length;return !n?'✓ Todo guardado':ENTQ.falla?'⚠ Sin conexión: '+n+' por guardar':'Guardando…';}
-function entEstado(){const e=document.getElementById('ent-estado');if(e){e.textContent=entEstadoTxt();e.style.color=entCola().length&&ENTQ.falla?'#b45309':'#5f5e5a';}}
+function entAviso(){const e=document.getElementById('ent-estado');if(e){e.textContent=entEstadoTxt();e.style.color=entCola().length&&ENTQ.falla?'#b45309':'#5f5e5a';}}
 function entEnviar(fn,p){const q=entCola();q.push({fn:fn,p:p});entColaSet(q);entVaciar();}
 function entVaciar(){
   if(ENTQ.ocupada)return ENTQ.ocupada;
@@ -715,7 +715,7 @@ function entVaciar(){
       const op=entCola()[0];let err=null;
       try{const r=await sb.rpc(op.fn,{p:op.p});err=r.error;}catch(e){err=e;}
       if(err&&(!/^(22|23)/.test(err.code||''))){ // red, sesión vencida o permiso: se conserva y se reintenta
-        console.error(op.fn,err);ENTQ.falla=true;entEstado();ENTQ.timer=setTimeout(entVaciar,15000);break;
+        console.error(op.fn,err);ENTQ.falla=true;entAviso();ENTQ.timer=setTimeout(entVaciar,15000);break;
       }
       ENTQ.falla=false;
       if(err)alert('No se pudo guardar "'+(op.p.nombre||'dato del día')+'": '+err.message);
@@ -781,8 +781,10 @@ async function entAbrirLista(fecha){
 }
 async function entAbrir(cid,fecha,vista){
   const f=fecha||S.entFecha||hoyLocal(),mes=f.slice(0,7),cl=S.clients.find(x=>x.id===cid);
-  const antes=S.ent&&S.ent.cid===cid?S.ent:null;
-  const E={cid:cid,cl:cl,fecha:f,mes:mes,vista:vista||(antes&&antes.vista)||'sesion',cargando:true,extras:antes?antes.extras:{},porTiempo:antes?antes.porTiempo:{},draft:antes?antes.draft:{}};
+  const antes=ENTM[cid]||null;
+  if(antes&&!antes.cargando&&!antes.error&&antes.mes===mes&&Date.now()-antes.t<9e5){antes.cl=cl;antes.fecha=f;antes.vista=vista||'sesion';set({ent:antes});window.scrollTo(0,0);return;}
+  const E={cid:cid,cl:cl,fecha:f,mes:mes,vista:vista||(antes&&antes.vista)||'sesion',cargando:true,extras:antes?antes.extras:entExtrasLeer(cid),porTiempo:antes?antes.porTiempo:{},draft:antes?antes.draft:{}};
+  ENTM[cid]=E;
   set({ent:E});window.scrollTo(0,0);
   if(entCola().length)await entVaciar();
   try{
@@ -807,7 +809,7 @@ async function entAbrir(cid,fecha,vista){
     for(let i=0;i<faltan.length;i+=80)(await entQ(sb.from('exercises').select('*,sessions(session_type)').in('id',faltan.slice(i,i+80)))).forEach(x=>{E.ex[x.id]=x;});
     E.dias={};(await entQ(sb.from('entreno_sesiones').select('*').eq('client_id',cid).order('fecha',{ascending:false}).limit(200))).forEach(d=>{E.dias[d.fecha]=d;});
     E.checks={};(await entQ(sb.from('checkins').select('fecha,semaforo,energia,animo,molestias,sueno').eq('client_id',cid).gte('fecha',desde))).forEach(k=>{E.checks[k.fecha]=k;});
-    E.cargando=false;
+    E.cargando=false;E.t=Date.now();
   }catch(e){console.error(e);E.cargando=false;E.error=e.message||String(e);}
   if(S.ent===E)render();
 }
@@ -856,7 +858,7 @@ function entLista(f){
     let s=x.sets_count||1;
     if(x.bloque===4)s=Math.max(1,s+(nivel===3?1:nivel===1?-1:0));
     else if([1,2,5].indexOf(x.bloque)<0){
-      if(!recup){s=Math.max(s,3)+(nivel-1);if(x.bloque===3)reps=repsNivelA(reps,nivel);}
+      if(!recup){s=Math.max(s,3)+(nivel-1);if(x.bloque===3)reps=repsNivelA(reps,nivel);}else if(x.bloque===3)s+=nivel-1;
       if(sem==='amarillo'&&row.ajuste!=='amarillo')s--;
       if(row.ajuste==='vuelta_larga')s--;
       s=Math.max(1,s);
@@ -869,7 +871,7 @@ function entLista(f){
   // Lo agregado en la sesión, y lo registrado que ya no está en la lista (si se cambió la sesión)
   const vistos={};L.forEach(x=>{vistos[x.clave]=1;});
   (E.extras[f]||[]).forEach(x=>{if(!vistos[x.clave]){vistos[x.clave]=1;L.push(x);}});
-  E.regs.filter(r=>r.fecha===f&&!vistos[r.clave]).forEach(r=>{vistos[r.clave]=1;
+  E.regs.filter(r=>r.fecha===f).forEach(r=>{if(vistos[r.clave])return;vistos[r.clave]=1; // una tarjeta por ejercicio, no por serie
     const n=E.regs.filter(y=>y.fecha===f&&y.clave===r.clave).reduce((a,y)=>Math.max(a,y.serie+1),1);
     L.push({clave:r.clave,eid:r.exercise_id,n:r.nombre,reps:r.segundos?r.segundos+' s':(r.reps||10)+' reps',series:n,bloque:r.bloque||3,patron:r.patron,extra:true});});
   return{row:row,ses:ses,recup:recup,L:L,sin:sin};
@@ -925,7 +927,7 @@ function entQuitarSerie(x,i){
   const E=S.ent,f=E.fecha;
   E.regs=E.regs.filter(r=>!(r.fecha===f&&r.clave===x.clave&&r.serie===i));
   E.comps=E.comps.filter(c=>!(c.exercise_id===x.eid&&c.completed_on===f&&c.set_number===i));
-  if(x.extra&&!(E.extras[f]||[]).some(y=>y.clave===x.clave))(E.extras[f]=E.extras[f]||[]).push(x);
+  if(x.extra&&!(E.extras[f]||[]).some(y=>y.clave===x.clave)){(E.extras[f]=E.extras[f]||[]).push(x);entExtrasGuardar();}
   entEnviar('entreno_serie',{client_id:E.cid,fecha:f,clave:x.clave,exercise_id:x.eid||null,serie:i,hecha:false});
 }
 function entFutura(){if(S.ent.fecha>hoyLocal()){alert('Este día todavía no llega. Aquí puedes ver y ajustar el plan; las series se marcan el día del entreno.');return true;}return false;}
@@ -944,7 +946,7 @@ function entTodo(btn){ // calentamiento, blindaje y cierre: un toque marca el ej
   if(entFutura())return;
   const f=S.ent.fecha,L=btn.dataset.b?entLista(f).L.filter(x=>x.bloque===+btn.dataset.b):[entX(btn)];
   const falta=L.some(x=>{for(let i=0;i<x.series;i++)if(!entHecha(f,x,i))return true;});
-  L.forEach(x=>{const D=entDosis(x);for(let i=0;i<x.series;i++){const h=entHecha(f,x,i);if(falta&&!h)entGuardarSerie(x,i,{kg:null,reps:D.reps,seg:D.seg});else if(!falta&&h)entQuitarSerie(x,i);}});
+  L.forEach(x=>{const D=entDosis(x);const t=x.bloque===3||x.bloque===4;for(let i=0;i<x.series;i++){const h=entHecha(f,x,i),v=t?entValores(f,x,i):null;if(falta&&!h)entGuardarSerie(x,i,t?{kg:v.kg,reps:entPorTiempo(x)?null:v.reps,seg:entPorTiempo(x)?v.seg:null}:{kg:null,reps:D.reps,seg:D.seg});else if(!falta&&h)entQuitarSerie(x,i);}});
   render();
 }
 function entPorTiempo(x){const t=S.ent.porTiempo[x.clave];return t===undefined?!!entDosis(x).seg:t;}
@@ -978,14 +980,82 @@ async function entPlan(campo,valor){ // cambiar la sesión del día o si es con 
   if(row)Object.assign(row,c);else E.sched.push(r.data);
   render();
 }
-function entAgregar(btn){
-  const E=S.ent,f=E.fecha,inp=document.getElementById('ent-nuevo'),pat=btn.dataset.p||(document.getElementById('ent-pat')||{}).value||null;
-  const n=(btn.dataset.n||(inp&&inp.value)||'').trim();if(!n)return;
-  const clave='extra:'+n;
-  if(!entLista(f).L.some(x=>x.clave===clave))(E.extras[f]=E.extras[f]||[]).push({clave:clave,eid:null,n:n,reps:'10 reps · 90s desc',series:3+((E.cl.nivel||2)-1),bloque:3,patron:PATRONES.indexOf(pat)>=0?pat:null,extra:true});
-  E.agregando=false;render();
+// ── Agregar rápido ── lo agregado queda guardado en el celular, por clienta y por día, aunque se cambie de clienta
+const ENTM={}; // clientas ya abiertas: se pasa de una a otra sin volver a cargar
+function entExtrasLeer(cid){try{const m=JSON.parse(localStorage.getItem('entextra:'+cid)||'{}'),a=fechaMas(hoyLocal(),-7);Object.keys(m).forEach(f=>{if(f<a)delete m[f];});return m;}catch(e){return {};}}
+function entExtrasGuardar(){const E=S.ent;try{localStorage.setItem('entextra:'+E.cid,JSON.stringify(E.extras));}catch(e){}}
+function entParteNombre(b,recup){return b===3&&recup?'Fortalecimiento y core':BLOQUE_TXT[b];}
+const CORE_EJ=[['Plancha','30 s'],['Plancha y toque de rodillas','30 s'],['Plancha lateral','30 s x lado'],['Toque de hombros en plancha','30 s'],['Toque de talones en plancha','12 x lado'],['Plancha lateral con rotación','12 x lado'],['Dead bug','10 x lado'],['Bird dog','10 x lado'],['Pallof press con banda','12 x lado'],['Woodchop con mancuerna','12 x lado'],['Russian twist','30 s'],['Bicicleta abdominal','30 s'],['Puente de glúteo','15 reps','Bisagra']];
+const ENT_GRUPOS=['Core','Movilidad','Blindaje'].concat(PATRONES);
+function entGrupo(g){ // [{n,reps,series,bloque,patron,v}]
+  const E=S.ent,f=E.fecha,L=[],ya={},pon=o=>{const k=o.n.toLowerCase();if(!ya[k]){ya[k]=1;L.push(o);}},todos=Object.values(E.ex);
+  if(g==='Core')CORE_EJ.forEach(c=>pon({n:c[0],reps:c[1]+' · 45s desc',series:3,bloque:3,patron:c[2]||'Rotación',v:(todos.find(x=>x.name===c[0]&&x.video_url)||{}).video_url}));
+  else if(g==='Movilidad'||g==='Blindaje')todos.filter(x=>(x.bloque===2||x.bloque===5)&&x.video_url&&!/^Ejercicio \d/.test(x.name)&&(g==='Movilidad'?/^(Movilidad|Cierre · (glúteos|espalda))/:/^(Blindaje|Activación)/).test(x.muscle_group||'')).sort((a,b)=>a.name.localeCompare(b.name)).forEach(x=>pon({n:x.name,reps:x.reps_range,series:x.sets_count||1,bloque:2,patron:null,v:x.video_url}));
+  else{
+    const M=METODO_EJ[g]||{},es=entEsc(f),fa=FASE_METODO[entFase(f)],o=n=>({n:n,reps:'10 reps · 90s desc',series:3+((E.cl.nivel||2)-1),bloque:3,patron:g});
+    [fa].concat(Object.keys(M).filter(k=>k!==fa)).forEach(k=>((M[k]||{})[es]||[]).forEach(n=>pon(o(n))));
+  }
+  return L;
 }
-function entQuitarExtra(btn){const E=S.ent;E.extras[E.fecha]=(E.extras[E.fecha]||[]).filter(x=>x.clave!==btn.dataset.k);render();}
+function entPoner(o){
+  const E=S.ent,f=E.fecha;if(entLista(f).L.some(x=>x.clave==='extra:'+o.n||x.n.toLowerCase()===o.n.toLowerCase()))return;
+  (E.extras[f]=E.extras[f]||[]).push({clave:'extra:'+o.n,eid:null,n:o.n,reps:o.reps||'10 reps · 90s desc',series:o.series||3,bloque:o.bloque||3,patron:o.patron||null,v:o.v||null,extra:true});
+  entExtrasGuardar();
+}
+function entQuieto(id,fn){ // repinta sin que la lista salte bajo el dedo
+  const a=document.getElementById(id),y=a?a.getBoundingClientRect().top:null;fn();render();
+  const b=document.getElementById(id);if(b&&y!==null)window.scrollBy(0,b.getBoundingClientRect().top-y);
+}
+function entElegir(btn){
+  const E=S.ent,f=E.fecha,k='extra:'+btn.dataset.n,ya=entLista(f).L.find(x=>x.clave===k);
+  if(ya&&E.regs.some(r=>r.fecha===f&&r.clave===k))return alert('Ya tiene series marcadas. Desmárcalas primero si quieres quitarlo.');
+  if(!ya&&entLista(f).L.some(x=>x.n.toLowerCase()===btn.dataset.n.toLowerCase()))return alert('Ese ejercicio ya está en la sesión de hoy.');
+  const o=entGrupo(btn.dataset.g).find(x=>x.n===btn.dataset.n);
+  entQuieto('ent-agregar',()=>{E.agregando=E.agregando||btn.dataset.g;if(ya){E.extras[f]=(E.extras[f]||[]).filter(x=>x.clave!==k);entExtrasGuardar();}else if(o)entPoner(o);});
+}
+function entAgregar(btn){ // propuesta por patrón, o un nombre escrito a mano
+  const E=S.ent,g=btn.dataset.p||E.agregando||'Core',inp=document.getElementById('ent-nuevo'),n=(btn.dataset.n||(inp&&inp.value)||'').trim();if(!n)return;
+  const m=[].concat(...ENT_GRUPOS.map(entGrupo)).find(x=>x.n.toLowerCase()===n.toLowerCase()),b2=g==='Movilidad'||g==='Blindaje';
+  entQuieto('ent-agregar',()=>{E.busca='';entPoner(m||{n:n,reps:b2?'30 s x lado · suave':g==='Core'?'30 s · 45s desc':'10 reps · 90s desc',series:b2?1:3,bloque:b2?2:3,patron:b2?null:g==='Core'?'Rotación':g});});
+}
+function entQuitarExtra(btn){const E=S.ent;E.extras[E.fecha]=(E.extras[E.fecha]||[]).filter(x=>x.clave!==btn.dataset.k);entExtrasGuardar();render();}
+function entPanel(g){entQuieto('ent-agregar',()=>{S.ent.agregando=g;S.ent.busca='';});}
+function entDeOtras(f){ // lo mismo de su compañera de hoy, o lo que ella misma hizo la vez pasada
+  const E=S.ent,tengo=new Set(entLista(f).L.map(x=>x.clave)),R=[];
+  const de=(X,d)=>{const m={};(X.extras[d]||[]).forEach(x=>{m[x.clave]=x;});
+    X.regs.filter(r=>r.fecha===d&&!r.exercise_id&&!m[r.clave]).forEach(r=>{m[r.clave]={n:r.nombre,reps:(r.segundos?r.segundos+' s':(r.reps||10)+' reps')+' · 45s desc',series:X.regs.filter(y=>y.fecha===d&&y.clave===r.clave).length,bloque:r.bloque||3,patron:r.patron};});
+    return Object.keys(m).filter(k=>/^extra:/.test(k)&&!tengo.has(k)).map(k=>m[k]);};
+  Object.values(ENTM).forEach(X=>{if(X===E||X.cargando||X.error)return;const L=de(X,f);if(L.length)R.push({t:'Lo mismo que '+X.cl.name.split(' ')[0],L:L});});
+  const u=E.regs.filter(r=>r.fecha<f&&/^extra:/.test(r.clave)).map(r=>r.fecha).sort().pop();
+  if(u){const L=de(E,u);if(L.length)R.push({t:'Lo del '+entFecha(u,{day:'numeric',month:'long'}),L:L});}
+  return R;
+}
+function entCopiar(i){const R=entDeOtras(S.ent.fecha)[i];if(R)entQuieto('ent-agregar',()=>{S.ent.agregando=S.ent.agregando||'Core';R.L.forEach(entPoner);});}
+function entBuscar(inp){S.ent.busca=inp.value;document.getElementById('ent-opciones').innerHTML=entOpciones();}
+function entOpciones(){
+  const E=S.ent,g=E.agregando||'Core',q=(E.busca||'').trim(),lim=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),hay=new Set(entLista(E.fecha).L.map(x=>x.n.toLowerCase())),ya={};
+  let L=[];(q?ENT_GRUPOS:[g]).forEach(k=>entGrupo(k).forEach(o=>{if(!ya[o.n]&&(!q||lim(o.n).indexOf(lim(q))>=0)){ya[o.n]=1;L.push({g:k,o:o});}}));
+  return L.slice(0,40).map(x=>{const si=hay.has(x.o.n.toLowerCase());return`<button data-g="${x.g}" data-n="${esc(x.o.n)}" onclick="entElegir(this)" aria-pressed="${si}" style="min-height:44px;padding:8px 13px;border-radius:12px;font-size:14px;font-weight:700;text-align:left;line-height:1.25;border:2px solid ${si?'#15803d':C.g3};background:${si?'#dcfce7':'#fff'};color:${si?'#166534':'#191211'}">${si?'✓ ':'+ '}${esc(x.o.n)}</button>`;}).join('')+
+    (q?`<button onclick="entAgregar(this)" data-n="${esc(q)}" style="min-height:44px;padding:8px 13px;border-radius:12px;font-size:14px;font-weight:700;border:2px dashed #b9b7b0;background:none;color:#191211">+ Agregar "${esc(q)}"</button>`:'');
+}
+function rEntAgregar(f,recup){
+  const E=S.ent,vacia=recup&&!entLista(f).L.some(x=>x.bloque===3);
+  const R=entDeOtras(f),copias=R.length?`<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px">${R.map((r,i)=>`<button onclick="entCopiar(${i})" style="min-height:46px;padding:8px 14px;border:none;border-radius:12px;background:#191211;color:#fff;text-align:left;font-size:14px;line-height:1.35"><b>+ ${esc(r.t)}</b><br><span style="font-size:13px;color:#d6d7d2">${esc(r.L.map(x=>x.n).join(', '))}</span></button>`).join('')}</div>`:'';
+  if(!E.agregando&&!vacia)return`<div id="ent-agregar">${copias}<button onclick="entPanel('Core')" style="width:100%;min-height:48px;border:2px dashed #b9b7b0;border-radius:12px;background:none;font-size:14.5px;font-weight:700;margin-bottom:12px;color:#191211">+ Agregar ejercicios</button></div>`;
+  const g=E.agregando||'Core';
+  return`<div id="ent-agregar" style="${ENT_BOX}"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><p style="font-size:15px;font-weight:800">Toca lo que hizo</p>${E.agregando?`<button onclick="entPanel(false)" style="min-height:44px;padding:0 16px;border:none;border-radius:10px;background:#191211;color:#fff;font-size:14px;font-weight:700">Listo</button>`:''}</div>${copias}
+    <input id="ent-nuevo" maxlength="80" value="${esc(E.busca||'')}" oninput="entBuscar(this)" placeholder="Buscar o escribir un ejercicio" aria-label="Buscar o escribir un ejercicio" style="${entSel('width:100%;margin-bottom:10px;font-size:16px;min-height:46px')}">
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${ENT_GRUPOS.map(q=>`<button onclick="entPanel('${q}')" aria-pressed="${q===g}" style="min-height:40px;padding:0 12px;border-radius:20px;font-size:13px;font-weight:700;border:1px solid ${q===g?'#191211':C.g3};background:${q===g?'#191211':'#f6f5f2'};color:${q===g?'#fff':'#191211'}">${q}</button>`).join('')}</div>
+    <div id="ent-opciones" style="display:flex;flex-wrap:wrap;gap:8px">${entOpciones()}</div></div>`;
+}
+function entParte(num,b,L,f,recup){ // encabezado igual para todas las partes
+  const n=L.filter(x=>entCompleto(f,x)).length,ok=L.length>0&&n===L.length;
+  return`<div id="ent-parte-${b}" style="display:flex;align-items:center;gap:10px;margin:22px 0 10px;scroll-margin-top:120px"><span style="flex:none;width:32px;height:32px;border-radius:50%;background:${ok?'#15803d':'#191211'};color:#fff;font-weight:800;font-size:16px;display:flex;align-items:center;justify-content:center">${ok?'✓':num}</span><p style="flex:1;font-size:18px;font-weight:900;line-height:1.2">${entParteNombre(b,recup)}</p><span style="font-size:14px;font-weight:700;color:${ok?'#15803d':'#5f5e5a'}">${L.length?n+' de '+L.length:''}</span></div>`;
+}
+function rEntJuntas(){ // las que se están entrenando a la vez: un toque para pasar de una a otra
+  const E=S.ent,L=Object.values(ENTM).filter(X=>X.cid!==E.cid&&X.fecha===E.fecha&&!X.error);if(!L.length)return '';
+  return`<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">${L.map(X=>`<button onclick="entAbrir('${X.cid}','${E.fecha}')" style="flex:1;min-height:48px;padding:0 14px;border:2px solid #191211;border-radius:12px;background:#fff;color:#191211;font-size:15px;font-weight:800">⇄ Pasar a ${esc(X.cl.name.split(' ')[0])}</button>`).join('')}</div>`;
+}
 
 // ── Cronómetro (fuera de #app: render() no lo borra) ──
 const ENTC={fin:0,t:null,luego:null,audio:null};
@@ -1047,11 +1117,11 @@ function rEntClienta(){
   const E=S.ent,c=E.cl;
   let h=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><button onclick="entAbrirLista()" style="min-height:44px;background:#fff;border:none;padding:0 16px;border-radius:10px;font-weight:700;font-size:14px">← Clientas</button>
     <span id="ent-estado" role="status" style="font-size:13px;font-weight:600;color:#5f5e5a">${entEstadoTxt()}</span></div>
-    <p style="font-size:21px;font-weight:900">${esc(c.name)}</p><p style="font-size:13px;color:#5f5e5a;margin-bottom:12px">Nivel ${c.nivel||2} · ${NIVELES[c.nivel||2]}${c.sub_perfil?' · '+esc(c.sub_perfil.replace(/_/g,' ')):''}</p>
+    <p style="font-size:21px;font-weight:900">${esc(c.name)}</p><p style="font-size:13px;color:#5f5e5a;margin-bottom:12px">Nivel ${c.nivel||2} · ${NIVELES[c.nivel||2]}${c.sub_perfil?' · '+esc(c.sub_perfil.replace(/_/g,' ')):''}</p><!--juntas-->
     <div style="display:flex;gap:4px;background:#e2e1dc;border-radius:12px;padding:4px;margin-bottom:14px">${[['sesion','Sesión'],['mes','Mes'],['avance','Seguimiento'],['historia','Historia']].map(v=>`<button onclick="${v[0]==='historia'?'histAbrir()':`S.ent.vista='${v[0]}';render()`}" aria-pressed="${E.vista===v[0]}" style="flex:1;min-height:42px;border:none;border-radius:9px;font-weight:700;font-size:14px;background:${E.vista===v[0]?'#fff':'none'};color:#191211">${v[1]}</button>`).join('')}</div>`;
   if(E.cargando)return h+`<p style="font-size:14px;color:#5f5e5a">Cargando…</p>`;
   if(E.error)return h+`<p style="font-size:14px;color:${C.pr};margin-bottom:8px">No se pudo cargar: ${esc(E.error)}</p><button onclick="entAbrir(S.ent.cid,S.ent.fecha)" style="${entSel('font-weight:700')}">Reintentar</button>`;
-  return h+(E.vista==='mes'?rEntMes():E.vista==='avance'?rEntAvance():E.vista==='historia'?rEntHistoria():rEntSesion());
+  return h.replace('<!--juntas-->',E.vista==='sesion'?rEntJuntas():'')+(E.vista==='mes'?rEntMes():E.vista==='avance'?rEntAvance():E.vista==='historia'?rEntHistoria():rEntSesion());
 }
 function entFaseChip(f){const m=calcMotorPhase(S.ent.cl,f),fi=m&&FASE_INFO[m.fase];return fi?`<span style="background:${fi.color};color:#fff;border-radius:20px;padding:4px 11px;font-size:13px;font-weight:700">${fi.label}, día ${m.dia} · ${INTENCION[m.fase]}</span>`:'';}
 function rEntSesion(){
@@ -1079,20 +1149,22 @@ function rEntSesion(){
   if(!R.recup&&sem!=='rojo')h+=`<div style="${ENT_BOX}"><p style="${ENT_H}">Los 7 patrones esta semana</p>
     <div style="display:flex;flex-wrap:wrap;gap:6px">${PATRONES.map(p=>{const a=sm.done[p]?['#dcfce7','#166534','✓ ']:hoyP.has(p)?['#191211','#fff','Hoy: ']:luego[p]?['#f0f0ee','#191211',entFecha(luego[p],{weekday:'long'})+': ']:['#fff','#b45309','Falta: '];return`<span style="background:${a[0]};color:${a[1]};border:1px solid ${sm.done[p]||hoyP.has(p)?'transparent':C.g3};border-radius:20px;padding:5px 11px;font-size:13px;font-weight:700">${a[2]}${p}</span>`;}).join('')}</div>
     ${falta.length&&!hecha?`<p style="font-size:14px;margin:12px 0 6px">Ningún día de esta semana trae ${falta.join(', ').replace(/, ([^,]*)$/,' ni $1')}. Tu método propone para su fase:</p>${falta.map(p=>{const n=((((METODO_EJ[p]||{})[FASE_METODO[entFase(f)]])||{})[es]||[])[0];return n?`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #eee"><span style="font-size:14px"><b>${p}</b><br>${esc(n)}</span><button data-p="${p}" data-n="${esc(n)}" onclick="entAgregar(this)" style="min-height:42px;padding:0 14px;border:none;border-radius:10px;background:#191211;color:#fff;font-weight:700;font-size:13px;white-space:nowrap">Agregar hoy</button></div>`:'';}).join('')}`:''}</div>`;
-  [1,2,3,4,5].forEach(function(b){
-    const L=R.L.filter(x=>x.bloque===b);if(!L.length&&b!==3)return;if(b===3&&(sem==='rojo'&&!L.length))return;
+  const partes=[1,2,3,4,5].map(b=>({b:b,L:R.L.filter(x=>x.bloque===b)})).filter(p=>p.L.length||(p.b===3&&sem!=='rojo'));
+  h+=`<nav aria-label="Partes de la sesión" style="display:flex;flex-wrap:wrap;gap:6px">${partes.map((p,i)=>{const n=p.L.filter(x=>entCompleto(f,x)).length,ok=p.L.length&&n===p.L.length;return`<button onclick="document.getElementById('ent-parte-${p.b}').scrollIntoView({behavior:'smooth'})" style="min-height:42px;padding:0 12px;border-radius:21px;font-size:13px;font-weight:700;border:1px solid ${ok?'#15803d':C.g3};background:${ok?'#dcfce7':'#fff'};color:${ok?'#166534':'#191211'}">${ok?'✓':i+1+'.'} ${entParteNombre(p.b,R.recup)}</button>`;}).join('')}</nav>`;
+  partes.forEach(function(p,i){
+    const b=p.b,L=p.L;h+=entParte(i+1,b,L,f,R.recup);
     if(b===1||b===2||b===5){
       const todo=L.every(x=>entCompleto(f,x));
-      h+=`<div style="${ENT_BOX}"><div style="display:flex;justify-content:space-between;align-items:center"><p style="font-size:15px;font-weight:800">${BLOQUE_TXT[b]}</p>${L.length>1?`<button data-b="${b}" onclick="entTodo(this)" style="min-height:42px;padding:0 12px;border:1px solid ${C.g3};border-radius:10px;background:#fff;font-size:13px;font-weight:700">${todo?'Desmarcar todo':'Marcar todo'}</button>`:''}</div>
-        ${L.map(x=>{const ok=entCompleto(f,x);return`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #eee;margin-top:6px"><button data-k="${x.clave}" onclick="entTodo(this)" aria-label="Marcar ${esc(x.n)}" aria-pressed="${ok}" style="min-width:44px;height:44px;border-radius:12px;border:2px solid ${ok?'#15803d':C.g3};background:${ok?'#15803d':'#fff'};color:#fff;font-size:18px;font-weight:900">${ok?'✓':''}</button>
-          <span style="flex:1;font-size:14.5px;line-height:1.35"><b>${esc(x.n)}</b><br><span style="color:#5f5e5a;font-size:13px">${x.series>1?x.series+' series · ':''}${esc(entDosis(x).txt)}</span></span>${entVideo(x)}</div>`;}).join('')}</div>`;
+      h+=`<div style="${ENT_BOX}">${L.length>1?`<button data-b="${b}" onclick="entTodo(this)" style="width:100%;min-height:46px;border:${todo?'1px solid '+C.g3:'none'};border-radius:12px;background:${todo?'#fff':'#15803d'};color:${todo?'#191211':'#fff'};font-size:14.5px;font-weight:800">${todo?'Desmarcar todo':'✓ Hizo todo'}</button>`:''}
+        ${L.map(x=>{const ok=entCompleto(f,x);return`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #eee;margin-top:6px"><button data-k="${esc(x.clave)}" onclick="entTodo(this)" aria-label="Marcar ${esc(x.n)}" aria-pressed="${ok}" style="min-width:44px;height:44px;border-radius:12px;border:2px solid ${ok?'#15803d':C.g3};background:${ok?'#15803d':'#fff'};color:#fff;font-size:18px;font-weight:900">${ok?'✓':''}</button>
+          <span style="flex:1;font-size:14.5px;line-height:1.35"><b>${esc(x.n)}</b><br><span style="color:#5f5e5a;font-size:13px">${x.series>1?x.series+' series · ':''}${esc(entDosis(x).txt)}</span></span>${entVideo(x)}${x.extra&&!ok?`<button data-k="${esc(x.clave)}" onclick="entQuitarExtra(this)" aria-label="Quitar ${esc(x.n)}" style="min-width:44px;height:44px;border:none;background:none;font-size:16px;color:#5f5e5a">✕</button>`:''}</div>`;}).join('')}</div>`;
       return;
     }
-    h+=(L.length?`<p style="${ENT_H};margin:18px 0 8px">${BLOQUE_TXT[b]}</p>`:'')+L.map(rEntEj).join('');
-    if(b===3)h+=rEntAgregar(f,es);
+    h+=L.map(rEntEj).join('');
+    if(b===3)h+=rEntAgregar(f,R.recup);
   });
   const ini=+localStorage.getItem('entini:'+E.cid+':'+f),min=d.minutos!==null&&d.minutos!==undefined?d.minutos:(ini&&f===hoyLocal()?Math.max(1,Math.min(240,Math.round((Date.now()-ini)/60000))):'');
-  h+=`<div style="${ENT_BOX}"><p style="${ENT_H}">Cierre del entreno</p>
+  h+=`<div style="${ENT_BOX};margin-top:26px;border-top:5px solid ${C.pr}"><p style="${ENT_H};font-size:18px;font-weight:900">Guardar el entreno</p>
     <label style="font-size:13px;color:#5f5e5a">Duración en minutos<input id="ent-min" type="text" inputmode="numeric" value="${min}" style="${entSel('width:100%;margin:4px 0 10px;font-size:16px')}"></label>
     <label style="font-size:13px;color:#5f5e5a">Nota (técnica, molestias, qué ajustar la próxima vez)<textarea id="ent-nota" rows="3" maxlength="2000" onchange="entDiaSet({nota:this.value.trim()||null})" style="${entSel('width:100%;margin:4px 0 12px;font-size:16px;resize:vertical')}">${esc(d.nota)}</textarea></label>
     ${hecha?`<p style="font-size:15px;font-weight:800;color:#15803d;margin-bottom:10px">✓ Sesión completada</p><div style="display:flex;gap:8px"><button onclick="entTerminar(true)" style="${entSel('flex:1;font-weight:700;min-height:46px')}">Guardar cambios</button><button onclick="entTerminar(false)" style="${entSel('flex:1;font-weight:700;min-height:46px')}">Reabrir</button></div>`
@@ -1125,25 +1197,17 @@ function rEntEj(x){
       <p style="font-size:13px;color:#5f5e5a;margin-top:2px">${x.patron?`<b style="color:${C.pr}">${x.patron}</b> · `:''}${x.series} ${x.bloque===4?'rondas':'series'} de ${esc(D.txt)}</p>${det?`<p style="font-size:13px;color:#5f5e5a">${esc(det)}</p>`:''}${x.es&&x.es.escalon>0?`<p style="font-size:13px;color:#8a6a1f;font-weight:700">${x.es.tope?'Llegó al tope':'Escalón '+x.es.e+' de 6: '+x.es.nombre.toLowerCase()}</p>`:''}${x.cue||x.nota?`<p style="font-size:13px;color:#5f5e5a">${esc([x.nota,x.cue].filter(Boolean).join(' · '))}</p>`:''}</div>${entVideo(x)}</div>
     ${a.ult?`<p style="font-size:13.5px;background:#f6f5f2;border-radius:10px;padding:8px 10px;margin-top:8px">${a.misma?'En esta misma fase':'La última vez'} (${entFecha(a.ult.fecha,{day:'numeric',month:'short'})}${!a.misma&&FASE_INFO[a.ult.fase]?', '+FASE_INFO[a.ult.fase].label:''}): <b>${entResumen(a.ult.s)}</b>${a.ult.ef?` · <b style="color:${ESF_COL[a.ult.ef]}">${ESF_TXT[a.ult.ef]}</b>`:''}${a.misma&&a.ult.ef===1&&a.ult.s.some(s=>+s.kg)?'. Hoy sube un escalón.':''}</p>`:''}
     ${filas}
+    ${!ok&&x.series>1&&f<=hoyLocal()?`<button data-k="${esc(x.clave)}" onclick="entTodo(this)" style="width:100%;min-height:46px;margin-top:10px;border:none;border-radius:12px;background:#15803d;color:#fff;font-size:14.5px;font-weight:800">✓ ${algo?'Marcar las que faltan':'Hizo las '+x.series+(x.bloque===4?' rondas':' series')}</button>`:''}
     ${algo&&x.bloque===3?`<p style="font-size:13px;color:#5f5e5a;margin:12px 0 5px">¿Cómo la sintió?</p><div style="display:flex;gap:6px">${[1,2,3].map(e=>`<button data-k="${esc(x.clave)}" data-e="${e}" onclick="entEsfuerzo(this)" aria-pressed="${ef===e}" style="flex:1;min-height:42px;border-radius:10px;font-size:13.5px;font-weight:700;border:2px solid ${ef===e?ESF_COL[e]:C.g3};background:${ef===e?ESF_COL[e]:'#fff'};color:${ef===e?'#fff':'#191211'}">${ESF_TXT[e]}</button>`).join('')}</div>`:''}
     ${x.bloque===3&&!algo?`<div style="display:flex;justify-content:space-between;margin-top:6px"><button data-k="${esc(x.clave)}" onclick="entCambiarTiempo(this)" style="min-height:40px;border:none;background:none;font-size:13px;color:#5f5e5a;text-decoration:underline">${t?'Medir por repeticiones':'Medir por tiempo'}</button>${x.extra?`<button data-k="${esc(x.clave)}" onclick="entQuitarExtra(this)" style="min-height:40px;border:none;background:none;font-size:13px;color:${C.pr};text-decoration:underline">Quitar</button>`:''}</div>`:''}
   </div>`;
-}
-function rEntAgregar(f,es){
-  const E=S.ent;
-  if(!E.agregando)return`<button onclick="S.ent.agregando='Marcha';render()" style="width:100%;min-height:46px;border:2px dashed #b9b7b0;border-radius:12px;background:none;font-size:14px;font-weight:700;margin-bottom:12px;color:#191211">+ Agregar ejercicio</button>`;
-  const p=E.agregando,L=Array.from(new Set((((METODO_EJ[p]||{})[FASE_METODO[entFase(f)]])||{})[es]||[]));
-  return`<div style="${ENT_BOX}"><p style="${ENT_H}">Agregar ejercicio</p><label style="font-size:13px;color:#5f5e5a">Patrón<select id="ent-pat" onchange="S.ent.agregando=this.value;render()" style="${entSel('width:100%;margin:4px 0 10px')}">${PATRONES.concat(['Complementario']).map(q=>`<option ${q===p?'selected':''}>${q}</option>`).join('')}</select></label>
-    ${L.length?`<p style="font-size:13px;color:#5f5e5a;margin-bottom:6px">De tu método para esta fase:</p>${L.map(n=>`<button data-p="${p}" data-n="${esc(n)}" onclick="entAgregar(this)" style="${entSel('display:block;width:100%;text-align:left;margin-bottom:6px;min-height:44px;font-weight:700')}">${esc(n)}</button>`).join('')}`:''}
-    <label style="font-size:13px;color:#5f5e5a">Otro<input id="ent-nuevo" maxlength="80" placeholder="Nombre del ejercicio" style="${entSel('width:100%;margin:4px 0 8px;font-size:16px')}"></label>
-    <div style="display:flex;gap:8px"><button onclick="entAgregar(this)" style="flex:1;min-height:46px;border:none;border-radius:10px;background:#191211;color:#fff;font-weight:700;font-size:14px">Agregar</button><button onclick="S.ent.agregando=false;render()" style="${entSel('flex:1;font-weight:700')}">Cancelar</button></div></div>`;
 }
 // Series hechas por patrón entre dos fechas: las que marca Brayan y las que marca ella en su app
 function entSeriesPorPatron(a,b){
   const E=S.ent,done={},src={},dias={},bl={2:new Set(),4:new Set()},suma=(p,f)=>{done[p]=(done[p]||0)+1;const s=src[p]=src[p]||{A:0,B:0};s[entFuente(f)]++;};
   E.comps.forEach(c=>{if(c.completed_on<a||c.completed_on>b)return;const x=E.ex[c.exercise_id];if(!x)return;dias[c.completed_on]=1;
     if(x.bloque===3){suma(patronDe(x)||'Complementario',c.completed_on);}else if(bl[x.bloque])bl[x.bloque].add(c.completed_on);});
-  E.regs.forEach(r=>{if(r.exercise_id||r.fecha<a||r.fecha>b)return;dias[r.fecha]=1;suma(r.patron||'Complementario',r.fecha);});
+  E.regs.forEach(r=>{if(r.exercise_id||r.fecha<a||r.fecha>b)return;dias[r.fecha]=1;if((r.bloque||3)===3)suma(r.patron||'Complementario',r.fecha);else if(bl[r.bloque])bl[r.bloque].add(r.fecha);});
   return{done:done,src:src,dias:dias,bl:bl};
 }
 function rEntMes(){
