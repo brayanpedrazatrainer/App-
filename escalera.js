@@ -135,10 +135,13 @@ const ESCALERA=(function(){
   // c: {liviana,cuenta: hoy la escalera aplica, sube, perfecto, nivel, V: variantes {fam_esc:{n,v,d}}, limites, est}
   function sesion(items,c){
     const est=c.est||{E:{},K:{}},en={};items.forEach(function(it){if(it.fam)en[it.fam]=1;});
-    const L=items.map(function(it){
+    // Dos ejercicios distintos pueden subir a la misma versión (zancada y desplantes atrás): solo uno la muestra
+    const de={};items.forEach(function(it,i){if(!it.fam||!c.cuenta)return;const f=mostrada(it.fam,(est.E[it.clave]||nuevo()).v,it.esc);if(f!==it.fam&&!en[f]&&de[f]===undefined)de[f]=i;});
+    function tomada(f,i){return !!en[f]||(de[f]!==undefined&&de[f]!==i);}
+    const L=items.map(function(it,i){
       let st=c.cuenta&&est.E[it.clave]||nuevo(),fam=it.fam?mostrada(it.fam,st.v,it.esc):null;
       // Si su versión más difícil ya está en la sesión como otro ejercicio, hoy hace la original y ese día no cuenta
-      const doble=!!fam&&fam!==it.fam&&!!en[fam];
+      const doble=!!fam&&fam!==it.fam&&tomada(fam,i);
       if(doble){st=Object.assign(nuevo(),{e:3});fam=it.fam;}
       const l=lim(c.limites,it.clave,it.esc,it.tipo)||{};
       const va=fam&&fam!==it.fam?variante(c.V,fam,it.esc):null,tipo=va?tipoCarga(va.n+' '+(va.d||'')):it.tipo;
@@ -150,8 +153,11 @@ const ESCALERA=(function(){
       const ofrece=casa&&!enCasa&&l.alterno!=='nada'&&total<maxC&&(tipo==='cuerpo'||(l.clave&&tipo==='peso'&&casa[0]==='mochila'));
       const puede=enCasa?(kg||0)<maxC:tipo!=='cuerpo'&&!l.clave;
       const sig=fam?(MAS_DIFICIL[it.esc]||{})[fam]:null;
-      return{it:it,st:st,doble:doble,l:l,m:m,enCasa:enCasa,casa:casa,maxC:maxC,ofrece:ofrece,puede:puede,tipo:tipo,kg:kg,total:total,plural:plural,
-        d:c.cuenta&&!doble?decidir(st,{puede:puede,version:!!sig&&!en[sig]&&!!variante(c.V,sig,it.esc),ocupada:!!sig&&!!en[sig],sube:c.sube,perfecto:c.perfecto,nivel:c.nivel}):null};
+      const d=c.cuenta&&!doble?decidir(st,{puede:puede,version:!!sig&&!tomada(sig,i)&&!!variante(c.V,sig,it.esc),ocupada:!!sig&&tomada(sig,i),sube:c.sube,perfecto:c.perfecto,nivel:c.nivel}):null;
+      if(d&&d.nueva)de[sig]=i;
+      // Si al bajar caería en la versión que ya muestra otro ejercicio, se queda en la suya, más liviana
+      if(d&&d.baja&&d.v<st.v){const f=mostrada(it.fam,d.v,it.esc);if(f!==it.fam&&tomada(f,i))Object.assign(d,{v:st.v,e:0,peso:-1});else de[f]=i;}
+      return{it:it,st:st,doble:doble,l:l,m:m,enCasa:enCasa,casa:casa,maxC:maxC,ofrece:ofrece,puede:puede,tipo:tipo,kg:kg,total:total,plural:plural,d:d};
     });
     elegir(L);
     return L.map(function(x){
